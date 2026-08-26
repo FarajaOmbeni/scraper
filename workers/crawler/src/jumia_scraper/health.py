@@ -41,7 +41,7 @@ class CrawlHealthExtension:
             return
 
         settings = get_settings()
-        engine = build_engine(settings.database_url)
+        engine = build_engine(settings.resolved_database_url)
         try:
             with Session(engine) as session:
                 crawl_run = session.get(CrawlRun, run_id)

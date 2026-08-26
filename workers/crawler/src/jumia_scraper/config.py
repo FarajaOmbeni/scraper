@@ -4,8 +4,9 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class CrawlerSettings(BaseSettings):
@@ -14,6 +15,11 @@ class CrawlerSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://scraper:scraper@localhost:5432/scraper"
+    crawler_db_host: str = ""
+    crawler_db_port: int = Field(default=5432, ge=1, le=65_535)
+    crawler_db_name: str = ""
+    crawler_db_user: str = ""
+    crawler_db_password: SecretStr = SecretStr("")
     crawler_bot_name: str = "JumiaResearchBot"
     crawler_contact: str = ""
     crawler_requests_per_minute: int = Field(default=15, ge=1, le=60)
@@ -21,6 +27,11 @@ class CrawlerSettings(BaseSettings):
     crawler_download_timeout_seconds: int = Field(default=30, ge=5, le=120)
     crawler_download_maxsize_bytes: int = Field(default=5_000_000, ge=100_000, le=25_000_000)
     crawler_artifact_root: Path = Path(".local/artifacts")
+    crawler_artifact_bucket: str = ""
+    crawler_artifact_prefix: str = "artifacts"
+    crawler_object_store_endpoint_url: str = ""
+    crawler_object_store_region: str = ""
+    crawler_seed_uri: str = ""
     crawler_discovery_max_sitemaps: int = Field(default=1, ge=1, le=5)
     crawler_discovery_max_urls: int = Field(default=100, ge=1, le=1_000)
     crawler_sitemap_max_decompressed_bytes: int = Field(
@@ -43,6 +54,33 @@ class CrawlerSettings(BaseSettings):
     @property
     def download_delay_seconds(self) -> float:
         return 60.0 / self.crawler_requests_per_minute
+
+    @property
+    def resolved_database_url(self) -> str:
+        """Build a DSN from cloud fields without putting its password in IaC state."""
+        if not self.crawler_db_host.strip():
+            return self.database_url
+
+        password = self.crawler_db_password.get_secret_value()
+        missing = [
+            name
+            for name, value in (
+                ("CRAWLER_DB_NAME", self.crawler_db_name),
+                ("CRAWLER_DB_USER", self.crawler_db_user),
+                ("CRAWLER_DB_PASSWORD", password),
+            )
+            if not value.strip()
+        ]
+        if missing:
+            raise ValueError(f"cloud database configuration is missing: {', '.join(missing)}")
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.crawler_db_user,
+            password=password,
+            host=self.crawler_db_host,
+            port=self.crawler_db_port,
+            database=self.crawler_db_name,
+        ).render_as_string(hide_password=False)
 
     def validated_user_agent(self) -> str:
         contact = self.crawler_contact.strip()

@@ -1,0 +1,12 @@
+aws_region      = "af-south-1"
+crawler_contact = "crawler@example.com"
+alert_email     = "alerts@example.com"
+
+# Use an immutable Git commit SHA after pushing the image.
+image_tag = "replace-with-git-sha"
+
+# Keep false until the image and reviewed seed have been uploaded and a manual task succeeds.
+schedule_enabled = false
+
+# Set true only after accepting the continuous NAT Gateway cost.
+use_fixed_egress = false

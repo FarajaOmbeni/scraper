@@ -4,6 +4,15 @@ Status: proposed baseline
 Market: Kenya
 Primary principle: begin accumulating compliant, append-only marketplace observations before building the user interface.
 
+Current collector status (SCR-009 implementation):
+
+- Production non-root container and health-gated scheduled runner are implemented.
+- Reviewed seeds and compressed response evidence support private S3 storage.
+- AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS DLQ, CloudWatch and SNS is
+  implemented as Terraform and defaults to a disabled schedule.
+- Actual AWS creation and schedule activation are pending account credentials, region/cost approval,
+  an image push and one successful manual cloud run.
+
 ## 1. Assumptions
 
 This plan assumes:

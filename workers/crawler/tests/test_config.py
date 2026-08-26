@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from jumia_scraper.config import CrawlerSettings
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 
 def test_user_agent_contains_identified_contact() -> None:
@@ -56,3 +56,23 @@ def test_discovery_has_hard_safety_limits() -> None:
         CrawlerSettings(crawler_discovery_max_sitemaps=6)
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_discovery_max_urls=1_001)
+
+
+def test_cloud_database_fields_build_encoded_dsn() -> None:
+    settings = CrawlerSettings(
+        crawler_db_host="database.internal",
+        crawler_db_name="market_data",
+        crawler_db_user="crawler",
+        crawler_db_password=SecretStr("p@ss:/word"),
+    )
+
+    assert settings.resolved_database_url == (
+        "postgresql+psycopg://crawler:p%40ss%3A%2Fword@database.internal:5432/market_data"
+    )
+
+
+def test_cloud_database_fields_are_all_required() -> None:
+    settings = CrawlerSettings(crawler_db_host="database.internal")
+
+    with pytest.raises(ValueError, match="CRAWLER_DB_NAME"):
+        _ = settings.resolved_database_url

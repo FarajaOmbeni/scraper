@@ -7,7 +7,7 @@ from scrapy.crawler import Crawler
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from jumia_scraper.artifacts import LocalGzipArtifactStore
+from jumia_scraper.artifacts import ArtifactStore, LocalGzipArtifactStore, S3GzipArtifactStore
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine, build_session_factory
 from jumia_scraper.models import CrawlRun
@@ -28,7 +28,7 @@ class PostgresObservationPipeline:
         self._factory: sessionmaker[Session] | None = None
         self._session: Session | None = None
         self._run: CrawlRun | None = None
-        self._artifact_store: LocalGzipArtifactStore | None = None
+        self._artifact_store: ArtifactStore | None = None
 
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> PostgresObservationPipeline:
@@ -36,10 +36,19 @@ class PostgresObservationPipeline:
 
     def open_spider(self) -> None:
         settings = get_settings()
-        self._engine = build_engine(settings.database_url)
+        self._engine = build_engine(settings.resolved_database_url)
         self._factory = build_session_factory(self._engine)
         self._session = self._factory()
-        self._artifact_store = LocalGzipArtifactStore(settings.crawler_artifact_root)
+        self._artifact_store = (
+            S3GzipArtifactStore(
+                bucket=settings.crawler_artifact_bucket,
+                prefix=settings.crawler_artifact_prefix,
+                region_name=settings.crawler_object_store_region,
+                endpoint_url=settings.crawler_object_store_endpoint_url,
+            )
+            if settings.crawler_artifact_bucket
+            else LocalGzipArtifactStore(settings.crawler_artifact_root)
+        )
         self._run = CrawlRun(
             source="jumia_ke",
             run_type="daily",

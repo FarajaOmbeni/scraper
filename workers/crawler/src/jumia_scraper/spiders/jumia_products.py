@@ -9,9 +9,9 @@ from pydantic import HttpUrl
 from scrapy.http import Response
 
 from jumia_scraper.config import get_settings
-from jumia_scraper.discovery import is_jumia_product_url
 from jumia_scraper.parser import ProductParseError, parse_jumia_product
 from jumia_scraper.schemas import CrawledResponse
+from jumia_scraper.seeds import load_reviewed_seed
 
 RETAINED_RESPONSE_HEADERS = (
     b"Content-Type",
@@ -43,21 +43,7 @@ class JumiaProductsSpider(scrapy.Spider):
         path = Path(url_file).expanduser().resolve()
         if not path.is_file():
             raise ValueError(f"URL file does not exist: {path}")
-        urls = [
-            line.strip()
-            for line in path.read_text().splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
-        if not urls:
-            raise ValueError("URL file contains no crawl targets")
-        invalid = [url for url in urls if not is_jumia_product_url(url)]
-        if invalid:
-            raise ValueError(
-                f"URL file contains {len(invalid)} invalid or disallowed product URL(s)"
-            )
-        if len(set(urls)) != len(urls):
-            raise ValueError("URL file contains duplicate product URLs")
-        self.start_urls = urls
+        self.start_urls = load_reviewed_seed(path)
 
     def parse(self, response: Response, **kwargs: Any) -> Any:
         fetched_at = datetime.now(UTC)

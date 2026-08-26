@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck test verify db-up db-down migrate parse-fixture
+.PHONY: install lint typecheck test verify db-up db-down migrate parse-fixture image-build image-check tf-fmt tf-validate
 
 install:
 	python3 -m venv .venv
@@ -28,3 +28,16 @@ migrate:
 
 parse-fixture:
 	.venv/bin/market-crawler parse-fixture workers/crawler/tests/fixtures/jumia_product.html
+
+image-build:
+	docker build --platform linux/amd64 --tag jumia-crawler:local .
+
+image-check: image-build
+	docker run --rm jumia-crawler:local --help
+
+tf-fmt:
+	docker run --rm -v "$(CURDIR)/infra/terraform:/workspace" -w /workspace hashicorp/terraform:1.13 fmt -check -recursive
+
+tf-validate:
+	docker run --rm -v "$(CURDIR)/infra/terraform:/workspace" -w /workspace hashicorp/terraform:1.13 init -backend=false
+	docker run --rm -v "$(CURDIR)/infra/terraform:/workspace" -w /workspace hashicorp/terraform:1.13 validate

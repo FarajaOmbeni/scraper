@@ -10,7 +10,7 @@ from jumia_scraper.config import CrawlerSettings, get_settings
 
 
 def build_engine(database_url: str | None = None) -> Engine:
-    url = database_url or get_settings().database_url
+    url = database_url or get_settings().resolved_database_url
     return create_engine(url, pool_pre_ping=True)
 
 
@@ -20,7 +20,7 @@ def build_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 @contextmanager
 def session_scope(settings: CrawlerSettings | None = None) -> Generator[Session]:
-    engine = build_engine((settings or get_settings()).database_url)
+    engine = build_engine((settings or get_settings()).resolved_database_url)
     factory = build_session_factory(engine)
     try:
         with factory.begin() as session:

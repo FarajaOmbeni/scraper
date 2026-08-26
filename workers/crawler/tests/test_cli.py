@@ -14,6 +14,7 @@ from jumia_scraper.models import (
     CrawlHealthStatus,
     CrawlRun,
 )
+from jumia_scraper.runner import ScheduledCrawlResult
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
@@ -69,6 +70,43 @@ def test_validate_url_file_rejects_disallowed_urls(tmp_path: Path) -> None:
 
     assert result.exit_code != 0
     assert "invalid or disallowed" in result.output
+
+
+def test_run_scheduled_uses_configured_seed_and_outputs_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 8, 27, 3, 0, tzinfo=UTC)
+    settings = CrawlerSettings(
+        crawler_contact="crawl@example.test",
+        crawler_live_fetch_enabled=True,
+        crawler_seed_uri="s3://crawler-data/seeds/reviewed.txt",
+    )
+
+    def run_once(
+        received_settings: CrawlerSettings, *, seed_uri: str, migrate: bool
+    ) -> ScheduledCrawlResult:
+        assert received_settings is settings
+        assert seed_uri == settings.crawler_seed_uri
+        assert migrate is False
+        return ScheduledCrawlResult(
+            run_id="80c95ba3-2fb4-4d9c-b3ed-ff67e4fd999c",
+            status="healthy",
+            target_count=12,
+            created_at=now,
+        )
+
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "run_scheduled_crawl", run_once)
+
+    result = CliRunner().invoke(app, ["run-scheduled", "--skip-migrate"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "created_at": "2026-08-27T03:00:00+00:00",
+        "run_id": "80c95ba3-2fb4-4d9c-b3ed-ff67e4fd999c",
+        "status": "healthy",
+        "target_count": 12,
+    }
 
 
 def test_show_crawl_health_outputs_recent_reports(

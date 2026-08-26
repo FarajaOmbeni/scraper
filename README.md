@@ -95,3 +95,32 @@ recent reports locally with:
 - Parse failures retain the raw response with extended retention and create an open record in
   `parser_failures`; the containing crawl run is marked `PARTIAL`.
 - Local artifacts are written beneath `.local/artifacts`, which is excluded from version control.
+
+## Production container and scheduled runner
+
+The production image is a non-root Linux container. Its `run-scheduled` command applies pending
+migrations, downloads a bounded reviewed seed from S3, runs one crawl, loads the resulting health
+report, and returns a non-zero process status unless that report is healthy. This makes ECS task
+failure a trustworthy operational signal.
+
+Build and inspect the image locally:
+
+```bash
+make image-check
+```
+
+For a local end-to-end scheduled invocation, keep the existing local PostgreSQL running and point
+the command at the reviewed seed. This performs a live crawl, so the contact and live-fetch gate in
+`.env` must already be valid:
+
+```bash
+.venv/bin/market-crawler run-scheduled --seed-uri .local/reviewed_urls.txt
+```
+
+When `CRAWLER_ARTIFACT_BUCKET` is set, the pipeline uses conditional S3 writes and preserves the
+same content-addressed storage-key contract as local development. ECS receives the RDS-managed
+password at task startup and assembles the database URL without storing that password in Terraform.
+
+The AWS activation procedure is in [docs/DEPLOY_AWS.md](docs/DEPLOY_AWS.md), with failure recovery
+in [docs/CRAWLER_RUNBOOK.md](docs/CRAWLER_RUNBOOK.md). The schedule is disabled by default until a
+manual cloud task has completed successfully.

@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine
-from jumia_scraper.discovery import is_jumia_product_url
 from jumia_scraper.models import CrawlHealthReport
 from jumia_scraper.parser import parse_jumia_product
+from jumia_scraper.runner import ScheduledCrawlError, run_scheduled_crawl
+from jumia_scraper.seeds import load_reviewed_seed
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -58,22 +59,48 @@ def validate_url_file(
     url_file: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
 ) -> None:
     """Validate a reviewed product URL file without making network requests."""
-    entries = [
-        (line_number, line.strip())
-        for line_number, line in enumerate(url_file.read_text().splitlines(), start=1)
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    invalid_lines = [line_number for line_number, url in entries if not is_jumia_product_url(url)]
-    urls = [url for _, url in entries]
-    duplicate_count = len(urls) - len(set(urls))
-    if not urls:
-        raise typer.BadParameter("URL file contains no crawl targets")
-    if invalid_lines:
-        lines = ", ".join(str(line_number) for line_number in invalid_lines[:10])
-        raise typer.BadParameter(f"invalid or disallowed product URL on line(s): {lines}")
-    if duplicate_count:
-        raise typer.BadParameter(f"URL file contains {duplicate_count} duplicate URL(s)")
+    try:
+        urls = load_reviewed_seed(url_file)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
     typer.echo(json.dumps({"valid_urls": len(urls)}, indent=2))
+
+
+@app.command("run-scheduled")
+def run_scheduled(
+    seed_uri: Annotated[
+        str,
+        typer.Option(help="Reviewed seed file as s3://bucket/key, file:// URI, or local path."),
+    ] = "",
+    migrate: Annotated[
+        bool,
+        typer.Option("--migrate/--skip-migrate", help="Apply pending Alembic migrations first."),
+    ] = True,
+) -> None:
+    """Run one production crawl and fail the task unless its health report is healthy."""
+    settings = get_settings()
+    try:
+        result = run_scheduled_crawl(
+            settings,
+            seed_uri=seed_uri or settings.crawler_seed_uri,
+            migrate=migrate,
+        )
+    except (ScheduledCrawlError, RuntimeError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        exit_code = error.exit_code if isinstance(error, ScheduledCrawlError) else 2
+        raise typer.Exit(code=exit_code) from error
+    typer.echo(
+        json.dumps(
+            {
+                "run_id": result.run_id,
+                "status": result.status,
+                "target_count": result.target_count,
+                "created_at": result.created_at.isoformat(),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 @app.command("show-crawl-health")
@@ -81,7 +108,7 @@ def show_crawl_health(
     limit: Annotated[int, typer.Option(min=1, max=100)] = 10,
 ) -> None:
     """Display recent versioned crawl health reports without changing crawler state."""
-    engine = build_engine(get_settings().database_url)
+    engine = build_engine(get_settings().resolved_database_url)
     try:
         with Session(engine) as session:
             reports = session.scalars(
