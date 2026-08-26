@@ -11,6 +11,8 @@ from jumia_scraper.artifacts import StoredArtifact
 from jumia_scraper.models import (
     ArtifactRetentionClass,
     ArtifactRetentionReason,
+    CrawlHealthReport,
+    CrawlHealthStatus,
     CrawlRun,
     ListingObservation,
     MarketplaceListing,
@@ -205,3 +207,45 @@ def persist_parser_failure(
     session.add(failure)
     session.flush()
     return failure, True
+
+
+def previous_healthy_report(
+    session: Session,
+    crawl_run: CrawlRun,
+) -> CrawlHealthReport | None:
+    return session.scalar(
+        select(CrawlHealthReport)
+        .where(
+            CrawlHealthReport.source == crawl_run.source,
+            CrawlHealthReport.run_type == crawl_run.run_type,
+            CrawlHealthReport.status == CrawlHealthStatus.HEALTHY,
+            CrawlHealthReport.crawl_run_id != crawl_run.id,
+        )
+        .order_by(CrawlHealthReport.created_at.desc())
+        .limit(1)
+    )
+
+
+def persist_health_report(
+    session: Session,
+    crawl_run: CrawlRun,
+    *,
+    baseline: CrawlHealthReport | None,
+    status: CrawlHealthStatus,
+    algorithm_version: str,
+    metrics: dict[str, object],
+    reasons: list[dict[str, str]],
+) -> CrawlHealthReport:
+    report = CrawlHealthReport(
+        crawl_run_id=crawl_run.id,
+        baseline_run_id=baseline.crawl_run_id if baseline else None,
+        source=crawl_run.source,
+        run_type=crawl_run.run_type,
+        status=status,
+        algorithm_version=algorithm_version,
+        metrics=metrics,
+        reasons=reasons,
+    )
+    session.add(report)
+    session.flush()
+    return report

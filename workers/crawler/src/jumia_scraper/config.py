@@ -26,6 +26,10 @@ class CrawlerSettings(BaseSettings):
     crawler_sitemap_max_decompressed_bytes: int = Field(
         default=15_000_000, ge=1_000_000, le=50_000_000
     )
+    crawler_min_parser_success_rate: float = Field(default=0.95, ge=0, le=1)
+    crawler_min_coverage_rate: float = Field(default=0.95, ge=0, le=1)
+    crawler_completeness_drop_threshold: float = Field(default=0.20, ge=0.01, le=1)
+    crawler_alert_spool_root: Path = Path(".local/alerts")
     crawler_live_fetch_enabled: bool = False
 
     @field_validator("crawler_bot_name")

@@ -558,7 +558,7 @@ Required runbooks:
 5. `SCR-005` — Append-only persistence and idempotent retry behavior.
 6. `SCR-006` — Raw artifact storage and content hashing. **Implemented locally; R2 adapter pending deployment.**
 7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded, review-first sitemap output.**
-8. `SCR-008` — Crawl metrics, completeness report and alerts.
+8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
 9. `SCR-009` — ECS/SQS/EventBridge deployment.
 10. `SCR-010` — Seven-day reliability run and operational review.
 11. `DATA-001` — Rank observation model and permitted category-rank parser.

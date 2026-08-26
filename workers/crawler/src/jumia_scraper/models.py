@@ -65,6 +65,12 @@ class ParserFailureStatus(StrEnum):
     IGNORED = "ignored"
 
 
+class CrawlHealthStatus(StrEnum):
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    CRITICAL = "critical"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -85,6 +91,10 @@ class CrawlRun(Base):
 
     observations: Mapped[list[ListingObservation]] = relationship(back_populates="crawl_run")
     raw_artifacts: Mapped[list[RawArtifact]] = relationship(back_populates="crawl_run")
+    health_report: Mapped[CrawlHealthReport | None] = relationship(
+        back_populates="crawl_run",
+        foreign_keys="CrawlHealthReport.crawl_run_id",
+    )
 
 
 class MarketplaceListing(Base):
@@ -219,6 +229,36 @@ class ParserFailure(Base):
     raw_artifact: Mapped[RawArtifact] = relationship(back_populates="parse_failure")
 
 
+class CrawlHealthReport(Base):
+    __tablename__ = "crawl_health_reports"
+    __table_args__ = (
+        Index("ix_crawl_health_source_time", "source", "created_at"),
+        Index("ix_crawl_health_status_time", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    crawl_run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("crawl_runs.id"), nullable=False, unique=True
+    )
+    baseline_run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("crawl_runs.id"))
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    run_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[CrawlHealthStatus] = mapped_column(
+        Enum(CrawlHealthStatus, native_enum=False), nullable=False
+    )
+    algorithm_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    reasons: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    crawl_run: Mapped[CrawlRun] = relationship(
+        back_populates="health_report",
+        foreign_keys=[crawl_run_id],
+    )
+
+
 class ImmutableObservationError(RuntimeError):
     pass
 
@@ -236,4 +276,12 @@ def prevent_observation_mutation(*_: object) -> None:
 def prevent_raw_artifact_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "raw artifact metadata is append-only; write a new artifact record instead"
+    )
+
+
+@event.listens_for(CrawlHealthReport, "before_update")
+@event.listens_for(CrawlHealthReport, "before_delete")
+def prevent_health_report_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "crawl health reports are append-only; write a new report instead"
     )

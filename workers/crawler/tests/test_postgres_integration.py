@@ -9,6 +9,8 @@ import pytest
 from jumia_scraper.models import (
     ArtifactRetentionClass,
     ArtifactRetentionReason,
+    CrawlHealthReport,
+    CrawlHealthStatus,
     CrawlRun,
     ListingObservation,
     RawArtifact,
@@ -95,6 +97,26 @@ def test_partitioned_table_and_database_immutability_trigger() -> None:
             session.execute(
                 text("UPDATE raw_artifacts SET compressed_size = 1 WHERE id = :id"),
                 {"id": artifact.id},
+            )
+            session.commit()
+        session.rollback()
+
+        health_report = CrawlHealthReport(
+            crawl_run_id=run.id,
+            source="jumia_ke",
+            run_type="postgres-smoke",
+            status=CrawlHealthStatus.HEALTHY,
+            algorithm_version="crawl-health-v1",
+            metrics={"coverage_rate": 1.0},
+            reasons=[],
+        )
+        session.add(health_report)
+        session.commit()
+
+        with pytest.raises(DBAPIError, match="append-only"):
+            session.execute(
+                text("UPDATE crawl_health_reports SET status = 'CRITICAL' WHERE id = :id"),
+                {"id": health_report.id},
             )
             session.commit()
         session.rollback()

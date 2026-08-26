@@ -6,9 +6,13 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from jumia_scraper.config import get_settings
+from jumia_scraper.db import build_engine
 from jumia_scraper.discovery import is_jumia_product_url
+from jumia_scraper.models import CrawlHealthReport
 from jumia_scraper.parser import parse_jumia_product
 
 app = typer.Typer(no_args_is_help=True)
@@ -70,3 +74,35 @@ def validate_url_file(
     if duplicate_count:
         raise typer.BadParameter(f"URL file contains {duplicate_count} duplicate URL(s)")
     typer.echo(json.dumps({"valid_urls": len(urls)}, indent=2))
+
+
+@app.command("show-crawl-health")
+def show_crawl_health(
+    limit: Annotated[int, typer.Option(min=1, max=100)] = 10,
+) -> None:
+    """Display recent versioned crawl health reports without changing crawler state."""
+    engine = build_engine(get_settings().database_url)
+    try:
+        with Session(engine) as session:
+            reports = session.scalars(
+                select(CrawlHealthReport).order_by(CrawlHealthReport.created_at.desc()).limit(limit)
+            ).all()
+            payload = [
+                {
+                    "run_id": str(report.crawl_run_id),
+                    "baseline_run_id": (
+                        str(report.baseline_run_id) if report.baseline_run_id else None
+                    ),
+                    "source": report.source,
+                    "run_type": report.run_type,
+                    "status": report.status.value,
+                    "algorithm_version": report.algorithm_version,
+                    "metrics": report.metrics,
+                    "reasons": report.reasons,
+                    "created_at": report.created_at.isoformat(),
+                }
+                for report in reports
+            ]
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))

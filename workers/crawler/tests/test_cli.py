@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import jumia_scraper.cli as cli_module
 import pytest
 from jumia_scraper.cli import app
 from jumia_scraper.config import CrawlerSettings
+from jumia_scraper.models import (
+    Base,
+    CrawlHealthReport,
+    CrawlHealthStatus,
+    CrawlRun,
+)
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -60,3 +69,52 @@ def test_validate_url_file_rejects_disallowed_urls(tmp_path: Path) -> None:
 
     assert result.exit_code != 0
     assert "invalid or disallowed" in result.output
+
+
+def test_show_crawl_health_outputs_recent_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'health.sqlite3'}"
+    engine: Engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    now = datetime(2026, 8, 27, 12, 0, tzinfo=UTC)
+    with Session(engine) as session:
+        run = CrawlRun(
+            source="jumia_ke",
+            run_type="daily",
+            scheduled_for=now,
+            parser_version="jumia-jsonld-v1",
+        )
+        session.add(run)
+        session.flush()
+        session.add(
+            CrawlHealthReport(
+                crawl_run_id=run.id,
+                source="jumia_ke",
+                run_type="daily",
+                status=CrawlHealthStatus.HEALTHY,
+                algorithm_version="crawl-health-v1",
+                metrics={"coverage_rate": 1.0},
+                reasons=[],
+                created_at=now,
+            )
+        )
+        session.commit()
+
+    def return_engine(database_url: str | None = None) -> Engine:
+        del database_url
+        return engine
+
+    monkeypatch.setattr(cli_module, "build_engine", return_engine)
+    monkeypatch.setattr(
+        cli_module,
+        "get_settings",
+        lambda: CrawlerSettings(database_url=database_url),
+    )
+
+    result = CliRunner().invoke(app, ["show-crawl-health", "--limit", "1"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload[0]["status"] == "healthy"
+    assert payload[0]["metrics"] == {"coverage_rate": 1.0}

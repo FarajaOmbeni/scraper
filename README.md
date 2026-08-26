@@ -63,6 +63,20 @@ passing it to `jumia_products`; discovery never starts a product crawl automatic
 shards with `-a shard_offset=N`, keeping `max_sitemaps` at or below 5 and `max_urls` at or below
 1,000.
 
+## Crawl health and alerts
+
+Every product crawl stores a versioned `crawl_health_reports` row. Health evaluation checks target
+coverage, parser success, downloader/HTTP errors, pipeline errors and completeness changes against
+the previous healthy run. A critical run is marked `FAILED`; a degraded run is marked `PARTIAL`.
+
+Unhealthy reports are also written atomically beneath `.local/alerts` and logged with the
+`CRAWL_HEALTH_ALERT` marker. SCR-009 will route that marker to CloudWatch notifications. Inspect
+recent reports locally with:
+
+```bash
+.venv/bin/market-crawler show-crawl-health --limit 10
+```
+
 ## Database behavior
 
 - `marketplace_listings` stores stable marketplace identity and lifecycle metadata.

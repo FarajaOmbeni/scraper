@@ -4,14 +4,18 @@ import gzip
 from datetime import UTC, datetime
 from pathlib import Path
 
+import jumia_scraper.health as health_module
 import jumia_scraper.pipelines as pipeline_module
 import jumia_scraper.spiders.jumia_products as spider_module
 import pytest
 from jumia_scraper.config import CrawlerSettings
+from jumia_scraper.health import CrawlHealthExtension
 from jumia_scraper.models import (
     ArtifactRetentionClass,
     ArtifactRetentionReason,
     Base,
+    CrawlHealthReport,
+    CrawlHealthStatus,
     CrawlRun,
     CrawlRunStatus,
     ListingObservation,
@@ -37,6 +41,18 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _crawler(spider_class: type[Spider] = Spider) -> Crawler:
     crawler = Crawler(spider_class, Settings())
     crawler.stats = MemoryStatsCollector(crawler)
+    return crawler
+
+
+class FixturePipelineSpider(Spider):
+    name = "fixture_pipeline"
+
+
+def _pipeline_crawler() -> Crawler:
+    crawler = _crawler(FixturePipelineSpider)
+    spider = FixturePipelineSpider.from_crawler(crawler)
+    spider.start_urls = ["https://www.jumia.co.ke/fixture-product-123.html"]
+    crawler.spider = spider
     return crawler
 
 
@@ -155,15 +171,16 @@ def test_pipeline_persists_and_closes_successfully(
         return engine
 
     monkeypatch.setattr(pipeline_module, "build_engine", return_engine)
-    monkeypatch.setattr(
-        pipeline_module,
-        "get_settings",
-        lambda: CrawlerSettings(
-            database_url=database_url,
-            crawler_artifact_root=tmp_path / "artifacts",
-        ),
+    settings = CrawlerSettings(
+        database_url=database_url,
+        crawler_artifact_root=tmp_path / "artifacts",
+        crawler_alert_spool_root=tmp_path / "alerts",
     )
-    crawler = _crawler()
+    monkeypatch.setattr(pipeline_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_module, "build_engine", return_engine)
+    crawler = _pipeline_crawler()
+    crawler.stats.set_value("parser/success", 1)
     pipeline = PostgresObservationPipeline.from_crawler(crawler)
     pipeline.open_spider()
     body = (FIXTURES / "jumia_product.html").read_bytes()
@@ -185,6 +202,8 @@ def test_pipeline_persists_and_closes_successfully(
     item = capture.model_dump(mode="python")
     assert pipeline.process_item(item) == item
     pipeline.close_spider()
+    assert crawler.spider is not None
+    CrawlHealthExtension(crawler).spider_closed(crawler.spider, "finished")
 
     with pipeline_module.Session(engine) as session:
         observation = session.scalar(select(ListingObservation))
@@ -197,6 +216,9 @@ def test_pipeline_persists_and_closes_successfully(
         assert gzip.decompress((tmp_path / "artifacts" / artifact.storage_key).read_bytes()) == body
         assert session.scalar(select(func.count()).select_from(ParserFailure)) == 0
         assert session.scalar(select(CrawlRun.status)) == CrawlRunStatus.SUCCEEDED
+        health = session.scalar(select(CrawlHealthReport))
+        assert health is not None
+        assert health.status == CrawlHealthStatus.HEALTHY
     assert crawler.stats.get_value("artifacts/metadata_inserted") == 1
     assert crawler.stats.get_value("artifacts/objects_written") == 1
     assert crawler.stats.get_value("persistence/observations_inserted") == 1
@@ -215,15 +237,15 @@ def test_pipeline_quarantines_parse_failure(
         return engine
 
     monkeypatch.setattr(pipeline_module, "build_engine", return_engine)
-    monkeypatch.setattr(
-        pipeline_module,
-        "get_settings",
-        lambda: CrawlerSettings(
-            database_url=database_url,
-            crawler_artifact_root=tmp_path / "artifacts",
-        ),
+    settings = CrawlerSettings(
+        database_url=database_url,
+        crawler_artifact_root=tmp_path / "artifacts",
+        crawler_alert_spool_root=tmp_path / "alerts",
     )
-    crawler = _crawler()
+    monkeypatch.setattr(pipeline_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_module, "build_engine", return_engine)
+    crawler = _pipeline_crawler()
     crawler.stats.set_value("parser/errors", 1)
     pipeline = PostgresObservationPipeline.from_crawler(crawler)
     pipeline.open_spider()
@@ -241,6 +263,8 @@ def test_pipeline_quarantines_parse_failure(
 
     pipeline.process_item(capture.model_dump(mode="python"))
     pipeline.close_spider()
+    assert crawler.spider is not None
+    CrawlHealthExtension(crawler).spider_closed(crawler.spider, "finished")
 
     with pipeline_module.Session(engine) as session:
         artifact = session.scalar(select(RawArtifact))
@@ -253,9 +277,15 @@ def test_pipeline_quarantines_parse_failure(
         assert artifact.retention_reason == ArtifactRetentionReason.PARSE_FAILURE
         assert failure.raw_artifact_id == artifact.id
         assert failure.status == ParserFailureStatus.OPEN
-        assert run.status == CrawlRunStatus.PARTIAL
-        assert run.error_summary == "1 response or pipeline failure(s) require review"
+        assert run.status == CrawlRunStatus.FAILED
+        assert run.error_summary is not None
+        assert "parsed 0 of 1 targets" in run.error_summary
+        health = session.scalar(select(CrawlHealthReport))
+        assert health is not None
+        assert health.status == CrawlHealthStatus.CRITICAL
         assert session.scalar(select(func.count()).select_from(ListingObservation)) == 0
         assert gzip.decompress((tmp_path / "artifacts" / artifact.storage_key).read_bytes()) == body
     assert crawler.stats.get_value("parser/quarantined") == 1
+    assert crawler.stats.get_value("alerts/spooled") == 1
+    assert len(list((tmp_path / "alerts").glob("crawl-*.json"))) == 1
     engine.dispose()

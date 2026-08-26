@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from scrapy.crawler import Crawler
 from sqlalchemy import Engine
@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from jumia_scraper.artifacts import LocalGzipArtifactStore
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine, build_session_factory
-from jumia_scraper.models import CrawlRun, CrawlRunStatus
+from jumia_scraper.models import CrawlRun
+from jumia_scraper.monitoring import record_field_presence
 from jumia_scraper.parser import PARSER_VERSION
 from jumia_scraper.persistence import (
     persist_observation,
@@ -47,6 +48,14 @@ class PostgresObservationPipeline:
         )
         self._session.add(self._run)
         self._session.commit()
+        if self._crawler is not None:
+            self._crawler.stats.set_value("crawl/run_id", str(self._run.id))
+            spider = self._crawler.spider
+            start_urls: object = getattr(spider, "start_urls", []) if spider else []
+            target_count = (
+                len(cast(list[object], start_urls)) if isinstance(start_urls, list) else 0
+            )
+            self._crawler.stats.set_value("crawl/targets_scheduled", target_count)
 
     def process_item(self, item: dict[str, Any]) -> dict[str, Any]:
         if self._session is None or self._run is None or self._artifact_store is None:
@@ -74,6 +83,8 @@ class PostgresObservationPipeline:
                 stats.inc_value("artifacts/objects_written", int(stored.created))
 
             if capture.parsed_listing is not None:
+                if stats is not None:
+                    record_field_presence(stats, capture.parsed_listing)
                 result = persist_observation(
                     self._session,
                     capture.parsed_listing,
@@ -96,34 +107,14 @@ class PostgresObservationPipeline:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            if self._crawler is not None:
+                self._crawler.stats.inc_value("pipeline/errors")
             raise
         return item
 
     def close_spider(self) -> None:
-        if self._session is None or self._run is None:
+        if self._session is None:
             return
-        stats = self._crawler.stats.get_stats() if self._crawler is not None else {}
-        failure_count = sum(
-            int(stats.get(key, 0))
-            for key in (
-                "parser/errors",
-                "spider_exceptions/count",
-                "item_dropped_count",
-            )
-        )
-        self._run.status = CrawlRunStatus.PARTIAL if failure_count else CrawlRunStatus.SUCCEEDED
-        self._run.error_summary = (
-            f"{failure_count} response or pipeline failure(s) require review"
-            if failure_count
-            else None
-        )
-        self._run.ended_at = datetime.now(UTC)
-        self._run.stats = {
-            str(key): value
-            for key, value in stats.items()
-            if isinstance(value, (str, int, float, bool)) or value is None
-        }
-        self._session.commit()
         self._session.close()
         if self._engine is not None:
             self._engine.dispose()
