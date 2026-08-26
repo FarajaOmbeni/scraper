@@ -557,7 +557,7 @@ Required runbooks:
 4. `SCR-004` — One Jumia page fixture and HTTP parser.
 5. `SCR-005` — Append-only persistence and idempotent retry behavior.
 6. `SCR-006` — Raw artifact storage and content hashing. **Implemented locally; R2 adapter pending deployment.**
-7. `SCR-007` — One permitted category/sitemap discovery adapter.
+7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded, review-first sitemap output.**
 8. `SCR-008` — Crawl metrics, completeness report and alerts.
 9. `SCR-009` — ECS/SQS/EventBridge deployment.
 10. `SCR-010` — Seven-day reliability run and operational review.

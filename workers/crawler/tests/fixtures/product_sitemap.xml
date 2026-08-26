@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://www.jumia.co.ke/acme-speaker-1001.html</loc>
+    <image:image><image:loc>https://ke.jumia.is/product/1001.jpg</image:loc></image:image>
+  </url>
+  <url><loc>https://www.jumia.co.ke/lesia-phone-mpg1002.html</loc></url>
+  <url><loc>https://www.jumia.co.ke/acme-speaker-1001.html</loc></url>
+  <url><loc>https://www.jumia.co.ke/product--blocked-1003.html</loc></url>
+  <url><loc>https://www.jumia.co.ke/query-product-1004.html?utm_source=test</loc></url>
+  <url><loc>https://other.example/external-product-1005.html</loc></url>
+  <url><loc>https://www.jumia.co.ke/nested/product-1006.html</loc></url>
+</urlset>

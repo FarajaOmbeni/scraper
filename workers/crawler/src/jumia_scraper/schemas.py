@@ -58,6 +58,12 @@ class CrawledResponse(BaseModel):
         return self
 
 
+class DiscoveryCandidate(BaseModel):
+    source: str = "jumia_ke"
+    discovered_url: HttpUrl
+    source_sitemap: HttpUrl
+
+
 class PersistenceResult(BaseModel):
     listing_id: UUID
     observation_id: UUID

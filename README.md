@@ -46,6 +46,23 @@ Example after completing those steps:
 The crawler will refuse to start without the live-fetch flag and valid contact identity. Scrapy's
 robots middleware remains enabled for every live request.
 
+## Bounded sitemap discovery
+
+Discovery reads only Jumia's published static sitemap index and gzip product shards. It does not
+request product, search, seller or category pages. Defaults are deliberately limited to one shard
+and 100 candidate URLs.
+
+```bash
+.venv/bin/scrapy crawl jumia_sitemap_discovery \
+  -a output_file=/absolute/path/to/.local/discovery/candidates.txt
+.venv/bin/market-crawler validate-url-file .local/discovery/candidates.txt
+```
+
+The output file is created atomically and never replaces an existing file. Review its URLs before
+passing it to `jumia_products`; discovery never starts a product crawl automatically. Rotate through
+shards with `-a shard_offset=N`, keeping `max_sitemaps` at or below 5 and `max_urls` at or below
+1,000.
+
 ## Database behavior
 
 - `marketplace_listings` stores stable marketplace identity and lifecycle metadata.

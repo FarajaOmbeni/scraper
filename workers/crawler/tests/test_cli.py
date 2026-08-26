@@ -36,3 +36,27 @@ def test_live_config_command_fails_closed_by_default(
 
     assert result.exit_code != 0
     assert isinstance(result.exception, RuntimeError)
+
+
+def test_validate_url_file_accepts_reviewed_product_urls(tmp_path: Path) -> None:
+    url_file = tmp_path / "reviewed.txt"
+    url_file.write_text(
+        "# reviewed\n"
+        "https://www.jumia.co.ke/first-product-1001.html\n"
+        "https://www.jumia.co.ke/second-product-mpg1002.html\n"
+    )
+
+    result = CliRunner().invoke(app, ["validate-url-file", str(url_file)])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {"valid_urls": 2}
+
+
+def test_validate_url_file_rejects_disallowed_urls(tmp_path: Path) -> None:
+    url_file = tmp_path / "invalid.txt"
+    url_file.write_text("https://www.jumia.co.ke/search-product-1001.html?q=phone\n")
+
+    result = CliRunner().invoke(app, ["validate-url-file", str(url_file)])
+
+    assert result.exit_code != 0
+    assert "invalid or disallowed" in result.output

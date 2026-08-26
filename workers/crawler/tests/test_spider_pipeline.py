@@ -49,11 +49,11 @@ def test_spider_requires_live_gate_and_reviewed_url_file(
     )
     monkeypatch.setattr(spider_module, "get_settings", lambda: allowed)
     url_file = tmp_path / "urls.txt"
-    url_file.write_text("# reviewed\nhttps://www.jumia.co.ke/product.html\n")
+    url_file.write_text("# reviewed\nhttps://www.jumia.co.ke/fixture-product-123.html\n")
 
     spider = JumiaProductsSpider(url_file=str(url_file))
 
-    assert spider.start_urls == ["https://www.jumia.co.ke/product.html"]
+    assert spider.start_urls == ["https://www.jumia.co.ke/fixture-product-123.html"]
 
 
 def test_spider_rejects_missing_url_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,6 +67,29 @@ def test_spider_rejects_missing_url_file(monkeypatch: pytest.MonkeyPatch) -> Non
         JumiaProductsSpider()
 
 
+def test_spider_rejects_invalid_or_duplicate_seed_urls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowed = CrawlerSettings(
+        crawler_contact="crawl@example.test",
+        crawler_live_fetch_enabled=True,
+    )
+    monkeypatch.setattr(spider_module, "get_settings", lambda: allowed)
+    invalid_file = tmp_path / "invalid.txt"
+    invalid_file.write_text("https://www.jumia.co.ke/product.html?q=phone\n")
+
+    with pytest.raises(ValueError, match="invalid or disallowed"):
+        JumiaProductsSpider(url_file=str(invalid_file))
+
+    duplicate_file = tmp_path / "duplicates.txt"
+    duplicate_file.write_text(
+        "https://www.jumia.co.ke/fixture-product-123.html\n"
+        "https://www.jumia.co.ke/fixture-product-123.html\n"
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        JumiaProductsSpider(url_file=str(duplicate_file))
+
+
 def test_spider_parses_response_and_counts_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,7 +99,7 @@ def test_spider_parses_response_and_counts_success(
     )
     monkeypatch.setattr(spider_module, "get_settings", lambda: allowed)
     url_file = tmp_path / "urls.txt"
-    url_file.write_text("https://www.jumia.co.ke/product.html\n")
+    url_file.write_text("https://www.jumia.co.ke/fixture-product-123.html\n")
     crawler = _crawler(JumiaProductsSpider)
     spider = JumiaProductsSpider.from_crawler(crawler, url_file=str(url_file))
     response = HtmlResponse(
@@ -101,7 +124,7 @@ def test_spider_records_parse_error(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     )
     monkeypatch.setattr(spider_module, "get_settings", lambda: allowed)
     url_file = tmp_path / "urls.txt"
-    url_file.write_text("https://www.jumia.co.ke/product.html\n")
+    url_file.write_text("https://www.jumia.co.ke/fixture-product-123.html\n")
     crawler = _crawler(JumiaProductsSpider)
     spider = JumiaProductsSpider.from_crawler(crawler, url_file=str(url_file))
     response = HtmlResponse(

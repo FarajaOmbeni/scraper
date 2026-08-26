@@ -21,6 +21,11 @@ class CrawlerSettings(BaseSettings):
     crawler_download_timeout_seconds: int = Field(default=30, ge=5, le=120)
     crawler_download_maxsize_bytes: int = Field(default=5_000_000, ge=100_000, le=25_000_000)
     crawler_artifact_root: Path = Path(".local/artifacts")
+    crawler_discovery_max_sitemaps: int = Field(default=1, ge=1, le=5)
+    crawler_discovery_max_urls: int = Field(default=100, ge=1, le=1_000)
+    crawler_sitemap_max_decompressed_bytes: int = Field(
+        default=15_000_000, ge=1_000_000, le=50_000_000
+    )
     crawler_live_fetch_enabled: bool = False
 
     @field_validator("crawler_bot_name")

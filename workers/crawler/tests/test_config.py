@@ -49,3 +49,10 @@ def test_invalid_contact_is_rejected() -> None:
 def test_request_rate_has_conservative_hard_limit() -> None:
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_requests_per_minute=61)
+
+
+def test_discovery_has_hard_safety_limits() -> None:
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_discovery_max_sitemaps=6)
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_discovery_max_urls=1_001)
