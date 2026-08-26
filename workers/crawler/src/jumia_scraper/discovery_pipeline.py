@@ -11,7 +11,7 @@ from jumia_scraper.schemas import DiscoveryCandidate
 
 
 class DiscoveryCandidatePipeline:
-    """Writes a bounded candidate file that must be reviewed before product crawling."""
+    """Writes structurally validated candidates from a bounded, approved sitemap route."""
 
     def __init__(self, crawler: Crawler) -> None:
         self._crawler = crawler
@@ -45,7 +45,7 @@ class DiscoveryCandidatePipeline:
             raise FileExistsError(f"refusing to replace discovery output: {self._output_file}")
 
         content = (
-            "# Generated sitemap candidates. Review every URL before product crawling.\n"
+            "# Validated candidates from the configured bounded sitemap discovery.\n"
             + "\n".join(self._urls)
             + ("\n" if self._urls else "")
         )

@@ -2,7 +2,7 @@
 
 ## Near-free deployment: workflow did not launch
 
-1. Open **GitHub → Actions → Daily marketplace crawl** and confirm the workflow exists on the
+1. Open **GitHub → Actions → Autonomous marketplace crawl** and confirm the workflow exists on the
    default branch. Scheduled workflows do not run from an unmerged branch.
 2. Check whether GitHub disabled an inactive scheduled workflow or the account exhausted its
    included Actions minutes.
@@ -16,7 +16,7 @@
 1. Open the failed step without enabling debug-secret logging.
 2. Classify the failure before retrying:
    - migration or Supabase connection failure;
-   - missing, invalid or over-budget seed;
+   - autonomous discovery, shard-cursor or due-target claiming failure;
    - R2 credentials, artifact or backup failure;
    - robots denial or repeated HTTP errors;
    - parser/pipeline failure; or
@@ -40,11 +40,12 @@ On the near-free tier, disable the workflow schedule in GitHub. On the later AWS
 `schedule_enabled = false` and apply the Terraform change. Never loosen the health thresholds just
 to make an unexplained failure green.
 
-## Seed rollback
+## Monitoring-cohort reset
 
-Replace `CRAWLER_SEED_URLS` with the last reviewed list, validate the same list locally with
-`market-crawler validate-url-file`, and run one workflow manually. The scheduled runner independently
-enforces `CRAWLER_SCHEDULED_MAX_URLS`.
+Inspect `market-crawler show-monitoring` first. Preview a reset with
+`market-crawler reset-monitoring --scope exploration --dry-run`, then add `--apply` only when the
+count is expected. Use `--scope all` only for an intentional complete cohort change. A reset retires
+targets and causes the next run to discover replacements; it never deletes observations.
 
 ## Missed day
 

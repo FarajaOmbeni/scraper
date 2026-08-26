@@ -1,4 +1,4 @@
-# Deploy the near-free daily crawler
+# Deploy the near-free autonomous crawler
 
 This is the default deployment while the project is building its observation history and first
 customer cohort. It uses GitHub Actions for short-lived compute, Supabase Free for PostgreSQL and
@@ -12,7 +12,8 @@ stack merely to start collecting data.
 
 Keep the initial collector within all of these boundaries:
 
-- at most 100 reviewed product URLs per daily run;
+- three sequential runs per day, each claiming at most 80 different due products;
+- a 240-product active cohort: 192 long-lived core targets and 48 rotating exploration targets;
 - one crawler job at a time, at 10 requests per minute;
 - less than 1,500 GitHub Actions minutes per month, preserving headroom below the private-repository
   allowance;
@@ -52,32 +53,49 @@ In the repository, open **Settings → Secrets and variables → Actions** and c
 |---|---|
 | `SUPABASE_DATABASE_URL` | SQLAlchemy URL beginning with `postgresql+psycopg://` |
 | `CRAWLER_CONTACT` | Monitored email address or public crawler-contact URL |
-| `CRAWLER_SEED_URLS` | Reviewed Jumia product URLs, one per line, at most 100 |
 | `R2_BUCKET` | Private R2 bucket name |
 | `R2_ENDPOINT_URL` | R2 S3 endpoint URL |
 | `R2_ACCESS_KEY_ID` | Bucket-scoped R2 access key |
 | `R2_SECRET_ACCESS_KEY` | Bucket-scoped R2 secret key |
 
-Keep the seed secret to product-detail URLs that were reviewed against the current robots policy.
-The workflow validates it again and refuses to crawl more than 100 URLs even if the secret is
-accidentally enlarged.
+There is no URL seed secret. The runner discovers validated product-detail URLs from the published
+sitemap, stores the monitoring cohort in PostgreSQL and advances its durable shard cursor.
 
 ## 5. Test before enabling the schedule
 
 1. Push the repository to GitHub.
-2. Open **Actions → Daily marketplace crawl → Run workflow**.
+2. Open **Actions → Autonomous marketplace crawl → Run workflow**.
 3. Confirm both `crawl` and `backup` finish successfully.
 4. In Supabase, confirm that the migration tables, crawl run, observations and health report exist.
 5. In R2, confirm that `artifacts/` and `backups/` contain new compressed objects.
-6. Run the workflow manually a second time on a later observation date and confirm history is
-   appended rather than overwritten.
+6. Run `market-crawler show-monitoring` against the hosted database and confirm the active core,
+   exploration and remaining-due counts.
 7. Enable GitHub email notifications for failed workflows.
 
-The committed cron runs at 00:00 UTC, which is 03:00 Africa/Nairobi. GitHub schedules may begin a
-little late during busy periods; health is measured by completion and observation freshness rather
-than an exact start minute.
+The committed cron runs at 00:00, 08:00 and 16:00 UTC: 03:00, 11:00 and 19:00 in Nairobi. Each run
+claims a different 80-target batch. Only the 03:00 run creates a database backup. GitHub schedules
+may begin late during busy periods; health is measured by daily cohort coverage rather than an
+exact start minute.
 
-## 6. Cost and failure guardrails
+## 6. Cohort rotation and reset
+
+The default automatic rotation is 30 days and affects only the 20 percent exploration lane. Set
+`CRAWLER_AUTO_ROTATE_DAYS=0` in the workflow to disable it. Change the interval only after measuring
+whether 30 days provides enough review and price movement.
+
+From a trusted local environment configured with the hosted `DATABASE_URL`:
+
+```bash
+market-crawler show-monitoring
+market-crawler reset-monitoring --scope exploration --dry-run
+market-crawler reset-monitoring --scope exploration --apply
+market-crawler reset-monitoring --scope all --apply
+```
+
+The next scheduled run automatically fills retired slots from later sitemap shards. Previously
+monitored URLs are not selected again, and observations are never removed.
+
+## 7. Cost and failure guardrails
 
 - Keep paid AWS resources unprovisioned during this stage.
 - Leave provider auto-upgrades and paid overages disabled where supported.
@@ -87,7 +105,7 @@ than an exact start minute.
 - Never use GitHub workflow artifacts for raw marketplace responses or database dumps. Their short
   retention and quota make them the wrong data store.
 
-## 7. When this deployment has outgrown the free tier
+## 8. When this deployment has outgrown the free tier
 
 Scale because a measured threshold was crossed, not because a calendar date arrived:
 

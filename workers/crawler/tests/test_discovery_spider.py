@@ -103,7 +103,7 @@ def test_discovery_pipeline_writes_reviewable_file_without_overwriting(
     pipeline.close_spider()
 
     assert output_file.read_text().splitlines() == [
-        "# Generated sitemap candidates. Review every URL before product crawling.",
+        "# Validated candidates from the configured bounded sitemap discovery.",
         "https://www.jumia.co.ke/acme-speaker-1001.html",
     ]
     assert crawler.stats.get_value("discovery/output_urls") == 1

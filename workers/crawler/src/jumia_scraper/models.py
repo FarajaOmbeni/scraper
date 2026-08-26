@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -69,6 +70,16 @@ class CrawlHealthStatus(StrEnum):
     HEALTHY = "healthy"
     DEGRADED = "degraded"
     CRITICAL = "critical"
+
+
+class MonitoringLane(StrEnum):
+    CORE = "core"
+    EXPLORATION = "exploration"
+
+
+class MonitoringTargetStatus(StrEnum):
+    ACTIVE = "active"
+    RETIRED = "retired"
 
 
 class CrawlRun(Base):
@@ -257,6 +268,65 @@ class CrawlHealthReport(Base):
         back_populates="health_report",
         foreign_keys=[crawl_run_id],
     )
+
+
+class CrawlerControl(Base):
+    __tablename__ = "crawler_controls"
+    __table_args__ = (
+        CheckConstraint("discovery_shard_offset >= 0", name="ck_crawler_shard_offset_nonnegative"),
+        CheckConstraint("target_capacity > 0", name="ck_crawler_target_capacity_positive"),
+        CheckConstraint(
+            "exploration_percent BETWEEN 0 AND 100",
+            name="ck_crawler_exploration_percent",
+        ),
+        CheckConstraint(
+            "auto_rotate_days BETWEEN 0 AND 365",
+            name="ck_crawler_auto_rotate_days",
+        ),
+    )
+
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    discovery_shard_offset: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    target_capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+    exploration_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    auto_rotate_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_rotation_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class MonitoringTarget(Base):
+    __tablename__ = "monitoring_targets"
+    __table_args__ = (
+        UniqueConstraint("source", "canonical_url", name="uq_monitoring_target_source_url"),
+        Index(
+            "ix_monitoring_target_due",
+            "source",
+            "status",
+            "last_planned_date",
+        ),
+        Index("ix_monitoring_target_lane", "source", "status", "lane"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(
+        String(32), ForeignKey("crawler_controls.source"), nullable=False
+    )
+    canonical_url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_sitemap: Mapped[str | None] = mapped_column(Text)
+    lane: Mapped[MonitoringLane] = mapped_column(
+        Enum(MonitoringLane, native_enum=False), nullable=False
+    )
+    status: Mapped[MonitoringTargetStatus] = mapped_column(
+        Enum(MonitoringTargetStatus, native_enum=False),
+        nullable=False,
+        default=MonitoringTargetStatus.ACTIVE,
+    )
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_planned_date: Mapped[date | None] = mapped_column(Date)
 
 
 class ImmutableObservationError(RuntimeError):

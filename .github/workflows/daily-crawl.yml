@@ -1,9 +1,11 @@
-name: Daily marketplace crawl
+name: Autonomous marketplace crawl
 
 on:
   schedule:
-    # 00:00 UTC is 03:00 in Nairobi throughout the year.
+    # Three disjoint 80-target batches at 03:00, 11:00 and 19:00 Nairobi time.
     - cron: "0 0 * * *"
+    - cron: "0 8 * * *"
+    - cron: "0 16 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -23,7 +25,13 @@ jobs:
       CRAWLER_LIVE_FETCH_ENABLED: "true"
       CRAWLER_REQUESTS_PER_MINUTE: "10"
       CRAWLER_CONCURRENT_REQUESTS_PER_DOMAIN: "1"
-      CRAWLER_SCHEDULED_MAX_URLS: "100"
+      CRAWLER_SCHEDULED_MAX_URLS: "80"
+      CRAWLER_TARGET_CAPACITY: "240"
+      CRAWLER_EXPLORATION_PERCENT: "20"
+      CRAWLER_AUTO_ROTATE_DAYS: "30"
+      CRAWLER_DISCOVERY_MAX_SITEMAPS: "1"
+      CRAWLER_DISCOVERY_MAX_URLS: "1000"
+      CRAWLER_DISCOVERY_ATTEMPTS_PER_RUN: "2"
       CRAWLER_ARTIFACT_BUCKET: ${{ secrets.R2_BUCKET }}
       CRAWLER_ARTIFACT_PREFIX: artifacts
       CRAWLER_OBJECT_STORE_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
@@ -31,7 +39,6 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
-      REVIEWED_SEED_URLS: ${{ secrets.CRAWLER_SEED_URLS }}
 
     steps:
       - name: Check out source
@@ -46,20 +53,8 @@ jobs:
       - name: Install crawler
         run: python -m pip install --disable-pip-version-check .
 
-      - name: Materialize the private reviewed seed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${REVIEWED_SEED_URLS//[[:space:]]/}" ]]; then
-            echo "CRAWLER_SEED_URLS is empty; refusing to start." >&2
-            exit 2
-          fi
-          install -m 600 /dev/null "$RUNNER_TEMP/reviewed-urls.txt"
-          printf '%s\n' "$REVIEWED_SEED_URLS" > "$RUNNER_TEMP/reviewed-urls.txt"
-          market-crawler validate-url-file "$RUNNER_TEMP/reviewed-urls.txt"
-
-      - name: Apply migrations and crawl
-        run: market-crawler run-scheduled --seed-uri "$RUNNER_TEMP/reviewed-urls.txt"
+      - name: Discover and crawl the next due batch
+        run: market-crawler run-autonomous
 
       - name: Record run outcome
         if: always()
@@ -68,11 +63,14 @@ jobs:
             echo "## Daily marketplace crawl"
             echo
             echo "Result: **${{ job.status }}**"
-            echo "Scheduled target budget: **100 URLs**"
+            echo "Per-run target budget: **80 URLs**"
+            echo "Daily monitoring capacity: **240 products**"
           } >> "$GITHUB_STEP_SUMMARY"
 
   backup:
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 0 * * *')
     needs: crawl
     runs-on: ubuntu-latest
     timeout-minutes: 15

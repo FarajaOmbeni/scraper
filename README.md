@@ -33,7 +33,7 @@ make parse-fixture
 Live fetching is disabled by default. Before enabling it:
 
 1. Put a real monitored email address or public contact URL in `CRAWLER_CONTACT`.
-2. Review the exact seed URLs against the current marketplace robots policy.
+2. Review the sitemap and product-detail routes against the current marketplace robots policy.
 3. Set `CRAWLER_LIVE_FETCH_ENABLED=true`.
 4. Start with the configured conservative request rate.
 
@@ -46,11 +46,11 @@ Example after completing those steps:
 The crawler will refuse to start without the live-fetch flag and valid contact identity. Scrapy's
 robots middleware remains enabled for every live request.
 
-## Bounded sitemap discovery
+## Autonomous bounded discovery
 
 Discovery reads only Jumia's published static sitemap index and gzip product shards. It does not
-request product, search, seller or category pages. Defaults are deliberately limited to one shard
-and 100 candidate URLs.
+request search, seller or category pages. The hosted runner persists a bounded monitoring cohort in
+PostgreSQL and then claims a different due batch on every execution.
 
 ```bash
 .venv/bin/scrapy crawl jumia_sitemap_discovery \
@@ -58,10 +58,24 @@ and 100 candidate URLs.
 .venv/bin/market-crawler validate-url-file .local/discovery/candidates.txt
 ```
 
-The output file is created atomically and never replaces an existing file. Review its URLs before
-passing it to `jumia_products`; discovery never starts a product crawl automatically. Rotate through
-shards with `-a shard_offset=N`, keeping `max_sitemaps` at or below 5 and `max_urls` at or below
-1,000.
+The standalone command remains useful for auditing discovered URLs. The hosted
+`run-autonomous` command performs the same validation, records previously seen targets, fills only
+vacant monitoring slots and advances its sitemap-shard cursor. It never deletes observations.
+
+The default 240-product cohort contains 192 long-lived core products and 48 exploration products.
+All are observed once per day across three disjoint 80-product runs. Every 30 days only the
+exploration lane rotates, preserving the core history needed for demand estimates.
+
+Inspect or safely reset the cohort with:
+
+```bash
+.venv/bin/market-crawler show-monitoring
+.venv/bin/market-crawler reset-monitoring --scope exploration --dry-run
+.venv/bin/market-crawler reset-monitoring --scope exploration --apply
+```
+
+Use `--scope all` only when intentionally starting a completely different cohort. A reset retires
+targets; it never deletes historical observations or raw evidence.
 
 ## Crawl health and alerts
 
@@ -101,14 +115,14 @@ Inspect recent reports locally with:
 
 The default hosted path is deliberately scale-to-zero:
 
-- GitHub Actions runs the short daily crawler job.
+- GitHub Actions runs three short, non-overlapping crawler batches per day.
 - Supabase Free provides PostgreSQL without changing the SQLAlchemy or Alembic contracts.
 - Cloudflare R2 stores compressed response evidence and rolling database backups through the
   existing S3-compatible adapter.
 
 The workflow is committed at [`.github/workflows/daily-crawl.yml`](.github/workflows/daily-crawl.yml).
-It applies migrations, enforces a 100-URL daily budget, runs the health-gated crawl and creates a
-compressed database backup. Setup and secret names are documented in
+It applies migrations, autonomously discovers targets, enforces an 80-URL per-run budget, runs the
+health-gated crawl and creates one compressed database backup per day. Setup and secret names are documented in
 [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md).
 
 This path is intended to cost zero while it remains inside provider free allowances. Free services

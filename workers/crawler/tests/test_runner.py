@@ -7,8 +7,15 @@ from uuid import UUID
 import jumia_scraper.runner as runner_module
 import pytest
 from jumia_scraper.config import CrawlerSettings
-from jumia_scraper.models import CrawlHealthReport, CrawlHealthStatus
-from jumia_scraper.runner import ScheduledCrawlError, run_scheduled_crawl
+from jumia_scraper.models import Base, CrawlHealthReport, CrawlHealthStatus, MonitoringTarget
+from jumia_scraper.runner import (
+    ScheduledCrawlError,
+    ScheduledCrawlResult,
+    run_autonomous_crawl,
+    run_scheduled_crawl,
+)
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
 
 def _settings() -> CrawlerSettings:
@@ -105,7 +112,7 @@ def test_scheduled_runner_stops_when_seed_exceeds_daily_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def materialize_too_many(*_args: object, **_kwargs: object) -> int:
-        return 101
+        return 81
 
     monkeypatch.setattr(
         runner_module,
@@ -121,8 +128,125 @@ def test_scheduled_runner_stops_when_seed_exceeds_daily_budget(
 
     monkeypatch.setattr(runner_module, "_run_command", run_command)
 
-    with pytest.raises(ScheduledCrawlError, match="CRAWLER_SCHEDULED_MAX_URLS=100") as raised:
+    with pytest.raises(ScheduledCrawlError, match="CRAWLER_SCHEDULED_MAX_URLS=80") as raised:
         run_scheduled_crawl(_settings(), seed_uri="seed.txt")
 
     assert raised.value.exit_code == 2
     assert command_called is False
+
+
+def test_autonomous_runner_discovers_and_claims_disjoint_batches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'autonomous.sqlite3'}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    settings = CrawlerSettings(
+        database_url=database_url,
+        crawler_contact="crawl@example.test",
+        crawler_live_fetch_enabled=True,
+        crawler_target_capacity=3,
+        crawler_exploration_percent=33,
+        crawler_scheduled_max_urls=2,
+        crawler_discovery_max_urls=3,
+        crawler_discovery_attempts_per_run=1,
+    )
+    commands: list[list[str]] = []
+
+    def run_command(command: list[str]) -> int:
+        commands.append(command)
+        output_argument = next(
+            (argument for argument in command if argument.startswith("output_file=")),
+            None,
+        )
+        if output_argument is not None:
+            Path(output_argument.removeprefix("output_file=")).write_text(
+                "\n".join(
+                    [
+                        "https://www.jumia.co.ke/product-100.html",
+                        "https://www.jumia.co.ke/product-101.html",
+                        "https://www.jumia.co.ke/product-102.html",
+                    ]
+                )
+                + "\n"
+            )
+        return 0
+
+    def scheduled_result(
+        _settings: CrawlerSettings, *, seed_uri: str, migrate: bool
+    ) -> ScheduledCrawlResult:
+        assert migrate is False
+        urls = Path(seed_uri).read_text().splitlines()
+        assert 1 <= len(urls) <= 2
+        return ScheduledCrawlResult(
+            run_id="80c95ba3-2fb4-4d9c-b3ed-ff67e4fd999c",
+            status="healthy",
+            target_count=len(urls),
+            created_at=datetime.now(UTC),
+        )
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+    monkeypatch.setattr(runner_module, "run_scheduled_crawl", scheduled_result)
+
+    first = run_autonomous_crawl(settings)
+    second = run_autonomous_crawl(settings, migrate=False)
+    third = run_autonomous_crawl(settings, migrate=False)
+
+    assert first.discovered_count == 3
+    assert first.target_count == 2
+    assert second.discovered_count == 0
+    assert second.target_count == 1
+    assert third.status == "idle"
+    assert third.target_count == 0
+    assert sum("jumia_sitemap_discovery" in command for command in commands) == 1
+
+
+def test_autonomous_runner_releases_claims_after_failed_crawl(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'release.sqlite3'}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    settings = CrawlerSettings(
+        database_url=database_url,
+        crawler_contact="crawl@example.test",
+        crawler_live_fetch_enabled=True,
+        crawler_target_capacity=1,
+        crawler_scheduled_max_urls=1,
+        crawler_discovery_max_urls=1,
+        crawler_discovery_attempts_per_run=1,
+    )
+
+    def run_command(command: list[str]) -> int:
+        output_argument = next(
+            (argument for argument in command if argument.startswith("output_file=")),
+            None,
+        )
+        if output_argument is not None:
+            Path(output_argument.removeprefix("output_file=")).write_text(
+                "https://www.jumia.co.ke/product-100.html\n"
+            )
+        return 0
+
+    def fail_crawl(
+        _settings: CrawlerSettings, *, seed_uri: str, migrate: bool
+    ) -> ScheduledCrawlResult:
+        del seed_uri, migrate
+        raise ScheduledCrawlError("crawl failed", exit_code=3)
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+    monkeypatch.setattr(runner_module, "run_scheduled_crawl", fail_crawl)
+
+    with pytest.raises(ScheduledCrawlError, match="crawl failed"):
+        run_autonomous_crawl(settings, migrate=False)
+
+    engine = create_engine(database_url)
+    with Session(engine) as session:
+        target = session.scalar(select(MonitoringTarget))
+        assert target is not None
+        assert target.last_planned_date is None
+    engine.dispose()

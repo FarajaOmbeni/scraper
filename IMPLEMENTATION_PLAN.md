@@ -7,10 +7,12 @@ Primary principle: begin accumulating compliant, append-only marketplace observa
 Current collector status:
 
 - Production non-root container and health-gated scheduled runner are implemented.
-- Reviewed seeds and compressed response evidence support local and S3-compatible storage,
-  including Cloudflare R2.
-- A GitHub Actions daily workflow now runs migrations, enforces a 100-URL budget, performs a
-  health-gated crawl and writes a rolling PostgreSQL backup to R2.
+- Autonomous sitemap discovery, durable monitoring targets and compressed response evidence support
+  Supabase PostgreSQL and Cloudflare R2 without a manually maintained seed.
+- GitHub Actions runs three disjoint 80-product batches daily, covering a 240-product monitoring
+  cohort once per day, and writes one rolling PostgreSQL backup to R2.
+- The cohort is 80 percent long-lived core history and 20 percent exploration. Exploration rotates
+  every 30 days by default and can be reset manually without deleting observations.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
@@ -149,7 +151,7 @@ The immediate goal is a narrow vertical slice, not broad marketplace coverage.
 - [ ] Prevent retry duplicates using an idempotency key based on source, listing ID, planned observation window and run type.
 - [ ] Emit crawl metrics: requested, successful, blocked, parsed, inserted, unchanged, failed and duration.
 - [ ] Add field-completeness metrics and an alert for a sharp drop.
-- [ ] Schedule a conservative daily run.
+- [x] Schedule three conservative, disjoint daily batches.
 - [ ] Produce a coverage report and inspect at least 20 stored observations manually.
 
 Definition of done for the first scrape:
@@ -200,6 +202,12 @@ Definition of done for the first scrape:
 - Crawl run, URL hash, storage key, content type, HTTP metadata and content hash.
 - Retention class and reason: normal sample, changed response, parse failure or compliance evidence.
 
+`crawler_controls` and `monitoring_targets`
+
+- Durable sitemap cursor, target capacity, exploration percentage and automatic rotation interval.
+- Active or retired target state, core/exploration lane and last planned observation date.
+- Target resets retire rows; they never delete marketplace observations.
+
 ### 5.2 Data rules
 
 - Observations are append-only.
@@ -229,16 +237,20 @@ Objectives:
 
 Work:
 
-- [x] Add a daily GitHub Actions schedule at 03:00 Africa/Nairobi.
+- [x] Add GitHub Actions schedules at 03:00, 11:00 and 19:00 Africa/Nairobi.
 - [x] Connect the scheduled runner to Supabase PostgreSQL and Cloudflare R2 using existing portable
   database and S3-compatible contracts.
-- [x] Enforce a 100-URL daily seed budget before migrations or network requests begin.
+- [x] Add autonomous bounded sitemap discovery and persist its shard cursor and target cohort.
+- [x] Claim disjoint 80-target batches so each active product is observed at most once per day.
+- [x] Preserve 192 core products and rotate 48 exploration products every 30 days by default.
+- [x] Add dry-run/apply reset commands for the exploration lane or complete active cohort.
 - [x] Create a compressed daily database backup in R2 with a documented 30-day lifecycle rule.
 - [ ] Add the required GitHub secrets and complete one successful manual workflow dispatch.
 - [ ] Enable workflow-failure email notifications and verify a deliberately failed test alert.
 - [ ] Start at roughly 10–20 requests per minute per domain; change the limit only after reviewing error rates and policy.
 - [ ] Add exponential backoff, retry budgets and a domain-level circuit breaker.
-- [ ] Implement sitemap/category discovery only for permitted routes.
+- [x] Implement bounded sitemap discovery for the currently reviewed public sitemap route.
+- [ ] Add category-aware cohort balancing after category data has been observed on the first fetch.
 - [ ] Reconcile discovered listings with known listings and record first/last seen dates.
 - [ ] Add compressed raw-response retention: all parse failures and changed structures, plus a sample of normal responses.
 - [ ] Add a free external heartbeat only if GitHub's workflow notifications prove too slow or noisy.
@@ -614,7 +626,8 @@ Required runbooks:
 4. `SCR-004` — One Jumia page fixture and HTTP parser.
 5. `SCR-005` — Append-only persistence and idempotent retry behavior.
 6. `SCR-006` — Raw artifact storage and content hashing. **Implemented with local and R2-compatible adapters.**
-7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded, review-first sitemap output.**
+7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded,
+   structurally validated output and durable autonomous target selection.**
 8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
 9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented; secrets and first manual cloud run remain.**
 10. `SCR-010` — Seven-day reliability run and operational review.

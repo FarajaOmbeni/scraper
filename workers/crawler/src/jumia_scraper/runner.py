@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from jumia_scraper.config import CrawlerSettings
 from jumia_scraper.db import build_engine
 from jumia_scraper.models import CrawlHealthReport, CrawlHealthStatus
-from jumia_scraper.seeds import materialize_reviewed_seed
+from jumia_scraper.seeds import load_reviewed_seed, materialize_reviewed_seed
 
 
 class ScheduledCrawlError(RuntimeError):
@@ -27,6 +27,16 @@ class ScheduledCrawlResult:
     run_id: str
     status: str
     target_count: int
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AutonomousCrawlResult:
+    status: str
+    target_count: int
+    discovered_count: int
+    rotated_count: int
+    run_id: str | None
     created_at: datetime
 
 
@@ -123,3 +133,130 @@ def run_scheduled_crawl(
         target_count=target_count,
         created_at=report.created_at,
     )
+
+
+def run_autonomous_crawl(
+    settings: CrawlerSettings,
+    *,
+    migrate: bool = True,
+) -> AutonomousCrawlResult:
+    from jumia_scraper.autonomy import (
+        activate_candidates,
+        active_deficit,
+        advance_discovery_shard,
+        claim_due_targets,
+        maybe_auto_rotate,
+        release_claimed_targets,
+        sync_control,
+    )
+
+    settings.assert_live_fetch_allowed()
+    if migrate:
+        migration_exit = _run_command([sys.executable, "-m", "alembic", "upgrade", "head"])
+        if migration_exit:
+            raise ScheduledCrawlError(
+                f"database migration failed with exit code {migration_exit}", exit_code=2
+            )
+
+    now = datetime.now(UTC)
+    planned_date = now.date()
+    discovered_count = 0
+    engine = build_engine(settings.resolved_database_url)
+    claimed_urls: list[str] = []
+    try:
+        with TemporaryDirectory(prefix="jumia-autonomous-") as temporary_directory:
+            temporary_root = Path(temporary_directory)
+            with Session(engine) as session:
+                control = sync_control(session, settings, now=now)
+                rotated_count = maybe_auto_rotate(session, control, now=now)
+                session.commit()
+
+            for attempt in range(settings.crawler_discovery_attempts_per_run):
+                with Session(engine) as session:
+                    control = sync_control(session, settings, now=now)
+                    if active_deficit(session, control) == 0:
+                        break
+                    shard_offset = control.discovery_shard_offset
+
+                discovery_path = temporary_root / f"discovery-{attempt}.txt"
+                discovery_exit = _run_command(
+                    [
+                        sys.executable,
+                        "-m",
+                        "scrapy",
+                        "crawl",
+                        "jumia_sitemap_discovery",
+                        "-a",
+                        f"output_file={discovery_path}",
+                        "-a",
+                        "max_sitemaps=1",
+                        "-a",
+                        f"max_urls={settings.crawler_discovery_max_urls}",
+                        "-a",
+                        f"shard_offset={shard_offset}",
+                    ]
+                )
+                if discovery_exit:
+                    raise ScheduledCrawlError(
+                        f"autonomous discovery failed with exit code {discovery_exit}",
+                        exit_code=2,
+                    )
+                candidates = load_reviewed_seed(discovery_path)
+                with Session(engine) as session:
+                    control = sync_control(session, settings, now=now)
+                    discovered_count += activate_candidates(
+                        session,
+                        control,
+                        candidates,
+                        now=now,
+                    )
+                    advance_discovery_shard(control, amount=1, now=now)
+                    session.commit()
+
+            with Session(engine) as session:
+                control = sync_control(session, settings, now=now)
+                claimed_urls = claim_due_targets(
+                    session,
+                    planned_date=planned_date,
+                    limit=settings.crawler_scheduled_max_urls,
+                )
+                session.commit()
+
+            if not claimed_urls:
+                return AutonomousCrawlResult(
+                    status="idle",
+                    target_count=0,
+                    discovered_count=discovered_count,
+                    rotated_count=rotated_count,
+                    run_id=None,
+                    created_at=now,
+                )
+
+            seed_path = temporary_root / "claimed-targets.txt"
+            seed_path.write_text("\n".join(claimed_urls) + "\n", encoding="utf-8")
+            try:
+                result = run_scheduled_crawl(
+                    settings,
+                    seed_uri=str(seed_path),
+                    migrate=False,
+                )
+            except Exception:
+                with Session(engine) as session:
+                    release_claimed_targets(
+                        session,
+                        claimed_urls,
+                        planned_date=planned_date,
+                    )
+                    session.commit()
+                raise
+
+            return AutonomousCrawlResult(
+                status=result.status,
+                target_count=result.target_count,
+                discovered_count=discovered_count,
+                rotated_count=rotated_count,
+                run_id=result.run_id,
+                created_at=result.created_at,
+            )
+    finally:
+        engine.dispose()
