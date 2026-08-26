@@ -1,0 +1,7 @@
+# Synthetic fixture containing the policy shapes the crawler must honor.
+User-agent: *
+Disallow: /*q=
+Disallow: */seller/
+Disallow: */top-sellers/
+Allow: /catalog/productspecifications/
+Allow: /category/

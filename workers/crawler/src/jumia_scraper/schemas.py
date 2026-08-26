@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field, HttpUrl, model_validator
+
+
+class ParsedListing(BaseModel):
+    source: str = "jumia_ke"
+    source_listing_id: str = Field(min_length=1, max_length=255)
+    canonical_url: HttpUrl
+    observed_at: datetime
+    title: str = Field(min_length=1)
+    brand: str | None = None
+    category_path: list[str] = Field(default_factory=list)
+    currency: str = Field(min_length=3, max_length=3)
+    price_minor: int = Field(ge=0)
+    previous_price_minor: int | None = Field(default=None, ge=0)
+    discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    rating: Decimal | None = Field(default=None, ge=0, le=5)
+    review_count: int | None = Field(default=None, ge=0)
+    stock_status: str | None = None
+    exposed_stock_quantity: int | None = Field(default=None, ge=0)
+    response_sha256: str = Field(min_length=64, max_length=64)
+    parser_version: str
+    extraction_confidence: Decimal = Field(ge=0, le=1)
+    source_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class CrawledResponse(BaseModel):
+    """Internal response envelope retained even when product parsing fails."""
+
+    source: str = "jumia_ke"
+    response_url: HttpUrl
+    fetched_at: datetime
+    http_status: int = Field(ge=100, le=599)
+    content_type: str = "application/octet-stream"
+    response_headers: dict[str, str] = Field(default_factory=dict)
+    body: bytes
+    parsed_listing: ParsedListing | None = None
+    parse_error_type: str | None = None
+    parse_error_message: str | None = None
+
+    @model_validator(mode="after")
+    def validate_outcome_and_integrity(self) -> CrawledResponse:
+        has_error = bool(self.parse_error_type and self.parse_error_message)
+        if (self.parsed_listing is None) == (not has_error):
+            raise ValueError("response must contain either a parsed listing or a parse error")
+
+        if self.parsed_listing is not None:
+            content_hash = hashlib.sha256(self.body).hexdigest()
+            if self.parsed_listing.response_sha256 != content_hash:
+                raise ValueError("parsed listing content hash does not match response body")
+        return self
+
+
+class PersistenceResult(BaseModel):
+    listing_id: UUID
+    observation_id: UUID
+    inserted: bool

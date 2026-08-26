@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    event,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class CrawlRunStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
+class ListingLifecycle(StrEnum):
+    ACTIVE = "active"
+    UNAVAILABLE = "unavailable"
+    DISAPPEARED = "disappeared"
+    REDISCOVERED = "rediscovered"
+
+
+class ArtifactRetentionClass(StrEnum):
+    STANDARD = "standard"
+    EXTENDED = "extended"
+
+
+class ArtifactRetentionReason(StrEnum):
+    NORMAL_SAMPLE = "normal_sample"
+    CHANGED_RESPONSE = "changed_response"
+    PARSE_FAILURE = "parse_failure"
+    COMPLIANCE_EVIDENCE = "compliance_evidence"
+
+
+class ParserFailureStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    IGNORED = "ignored"
+
+
+class CrawlRun(Base):
+    __tablename__ = "crawl_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    run_type: Mapped[str] = mapped_column(String(32), nullable=False, default="daily")
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[CrawlRunStatus] = mapped_column(
+        Enum(CrawlRunStatus, native_enum=False), nullable=False, default=CrawlRunStatus.RUNNING
+    )
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    stats: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    error_summary: Mapped[str | None] = mapped_column(Text)
+
+    observations: Mapped[list[ListingObservation]] = relationship(back_populates="crawl_run")
+    raw_artifacts: Mapped[list[RawArtifact]] = relationship(back_populates="crawl_run")
+
+
+class MarketplaceListing(Base):
+    __tablename__ = "marketplace_listings"
+    __table_args__ = (
+        UniqueConstraint("source", "source_listing_id", name="uq_listing_source_identity"),
+        Index("ix_listing_source_last_seen", "source", "last_seen_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_listing_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_url: Mapped[str] = mapped_column(Text, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lifecycle_state: Mapped[ListingLifecycle] = mapped_column(
+        Enum(ListingLifecycle, native_enum=False), nullable=False, default=ListingLifecycle.ACTIVE
+    )
+
+    observations: Mapped[list[ListingObservation]] = relationship(back_populates="listing")
+
+
+class ListingObservation(Base):
+    __tablename__ = "listing_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "observation_key", "observation_date", name="uq_observation_idempotency_window"
+        ),
+        Index("ix_observation_listing_time", "listing_id", "observed_at"),
+        Index("ix_observation_source_date", "source", "observation_date"),
+        {"postgresql_partition_by": "RANGE (observation_date)"},
+    )
+
+    # PostgreSQL requires a partition key to be part of primary/unique constraints.
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    observation_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    observation_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    listing_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("marketplace_listings.id"), nullable=False
+    )
+    crawl_run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("crawl_runs.id"), nullable=False
+    )
+    raw_artifact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("raw_artifacts.id"))
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    canonical_url: Mapped[str] = mapped_column(Text, nullable=False)
+    brand: Mapped[str | None] = mapped_column(String(255))
+    category_path: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    previous_price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(7, 3))
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    review_count: Mapped[int | None] = mapped_column(Integer)
+    stock_status: Mapped[str | None] = mapped_column(String(64))
+    exposed_stock_quantity: Mapped[int | None] = mapped_column(Integer)
+    response_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    extraction_confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
+    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    listing: Mapped[MarketplaceListing] = relationship(back_populates="observations")
+    crawl_run: Mapped[CrawlRun] = relationship(back_populates="observations")
+
+
+class RawArtifact(Base):
+    __tablename__ = "raw_artifacts"
+    __table_args__ = (
+        UniqueConstraint(
+            "crawl_run_id",
+            "url_sha256",
+            "content_sha256",
+            name="uq_raw_artifact_run_url_content",
+        ),
+        Index("ix_raw_artifact_content_hash", "content_sha256"),
+        Index("ix_raw_artifact_reason_created", "retention_reason", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    crawl_run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("crawl_runs.id"), nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    response_url: Mapped[str] = mapped_column(Text, nullable=False)
+    url_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_backend: Mapped[str] = mapped_column(String(32), nullable=False)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    content_type: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_encoding: Mapped[str] = mapped_column(String(32), nullable=False)
+    http_status: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_headers: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    uncompressed_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    compressed_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    retention_class: Mapped[ArtifactRetentionClass] = mapped_column(
+        Enum(ArtifactRetentionClass, native_enum=False), nullable=False
+    )
+    retention_reason: Mapped[ArtifactRetentionReason] = mapped_column(
+        Enum(ArtifactRetentionReason, native_enum=False), nullable=False
+    )
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    crawl_run: Mapped[CrawlRun] = relationship(back_populates="raw_artifacts")
+    parse_failure: Mapped[ParserFailure | None] = relationship(back_populates="raw_artifact")
+
+
+class ParserFailure(Base):
+    __tablename__ = "parser_failures"
+    __table_args__ = (Index("ix_parser_failure_status_time", "status", "occurred_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    raw_artifact_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("raw_artifacts.id"), nullable=False, unique=True
+    )
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    error_type: Mapped[str] = mapped_column(String(255), nullable=False)
+    error_message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[ParserFailureStatus] = mapped_column(
+        Enum(ParserFailureStatus, native_enum=False),
+        nullable=False,
+        default=ParserFailureStatus.OPEN,
+    )
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    raw_artifact: Mapped[RawArtifact] = relationship(back_populates="parse_failure")
+
+
+class ImmutableObservationError(RuntimeError):
+    pass
+
+
+@event.listens_for(ListingObservation, "before_update")
+@event.listens_for(ListingObservation, "before_delete")
+def prevent_observation_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "listing observations are append-only; write a correction observation instead"
+    )
+
+
+@event.listens_for(RawArtifact, "before_update")
+@event.listens_for(RawArtifact, "before_delete")
+def prevent_raw_artifact_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "raw artifact metadata is append-only; write a new artifact record instead"
+    )
