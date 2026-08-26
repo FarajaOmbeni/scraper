@@ -1,0 +1,118 @@
+name: Daily marketplace crawl
+
+on:
+  schedule:
+    # 00:00 UTC is 03:00 in Nairobi throughout the year.
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-marketplace-crawl
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+      CRAWLER_CONTACT: ${{ secrets.CRAWLER_CONTACT }}
+      CRAWLER_LIVE_FETCH_ENABLED: "true"
+      CRAWLER_REQUESTS_PER_MINUTE: "10"
+      CRAWLER_CONCURRENT_REQUESTS_PER_DOMAIN: "1"
+      CRAWLER_SCHEDULED_MAX_URLS: "100"
+      CRAWLER_ARTIFACT_BUCKET: ${{ secrets.R2_BUCKET }}
+      CRAWLER_ARTIFACT_PREFIX: artifacts
+      CRAWLER_OBJECT_STORE_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      CRAWLER_OBJECT_STORE_REGION: auto
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      REVIEWED_SEED_URLS: ${{ secrets.CRAWLER_SEED_URLS }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install crawler
+        run: python -m pip install --disable-pip-version-check .
+
+      - name: Materialize the private reviewed seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${REVIEWED_SEED_URLS//[[:space:]]/}" ]]; then
+            echo "CRAWLER_SEED_URLS is empty; refusing to start." >&2
+            exit 2
+          fi
+          install -m 600 /dev/null "$RUNNER_TEMP/reviewed-urls.txt"
+          printf '%s\n' "$REVIEWED_SEED_URLS" > "$RUNNER_TEMP/reviewed-urls.txt"
+          market-crawler validate-url-file "$RUNNER_TEMP/reviewed-urls.txt"
+
+      - name: Apply migrations and crawl
+        run: market-crawler run-scheduled --seed-uri "$RUNNER_TEMP/reviewed-urls.txt"
+
+      - name: Record run outcome
+        if: always()
+        run: |
+          {
+            echo "## Daily marketplace crawl"
+            echo
+            echo "Result: **${{ job.status }}**"
+            echo "Scheduled target budget: **100 URLs**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  backup:
+    if: always()
+    needs: crawl
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+
+    steps:
+      - name: Create a compressed PostgreSQL backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          dump_url="${DATABASE_URL/postgresql+psycopg:/postgresql:}"
+          backup_file="$RUNNER_TEMP/jumia-market-$(date -u +%Y-%m-%d).sql.gz"
+          docker run --rm \
+            -e DUMP_DATABASE_URL="$dump_url" \
+            postgres:18-alpine \
+            sh -c 'pg_dump --no-owner --no-privileges "$DUMP_DATABASE_URL"' \
+            | gzip -9 > "$backup_file"
+          test -s "$backup_file"
+          echo "BACKUP_FILE=$backup_file" >> "$GITHUB_ENV"
+
+      - name: Upload backup to R2
+        run: |
+          aws s3 cp \
+            "$BACKUP_FILE" \
+            "s3://$R2_BUCKET/backups/$(basename "$BACKUP_FILE")" \
+            --endpoint-url "$R2_ENDPOINT_URL" \
+            --only-show-errors
+
+      - name: Record backup outcome
+        if: always()
+        run: |
+          {
+            echo "## Daily database backup"
+            echo
+            echo "Result: **${{ job.status }}**"
+            echo "Configure the R2 backups/ lifecycle rule for 30-day retention."
+          } >> "$GITHUB_STEP_SUMMARY"

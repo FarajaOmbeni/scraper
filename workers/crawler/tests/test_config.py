@@ -56,6 +56,8 @@ def test_discovery_has_hard_safety_limits() -> None:
         CrawlerSettings(crawler_discovery_max_sitemaps=6)
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_discovery_max_urls=1_001)
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_scheduled_max_urls=1_001)
 
 
 def test_cloud_database_fields_build_encoded_dsn() -> None:

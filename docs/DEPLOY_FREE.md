@@ -1,0 +1,108 @@
+# Deploy the near-free daily crawler
+
+This is the default deployment while the project is building its observation history and first
+customer cohort. It uses GitHub Actions for short-lived compute, Supabase Free for PostgreSQL and
+Cloudflare R2 Free for compressed response evidence and database backups. No always-on server is
+required.
+
+The repository also retains the AWS Terraform stack as a measured scale-up path. Do not apply that
+stack merely to start collecting data.
+
+## 1. Free-tier operating envelope
+
+Keep the initial collector within all of these boundaries:
+
+- at most 100 reviewed product URLs per daily run;
+- one crawler job at a time, at 10 requests per minute;
+- less than 1,500 GitHub Actions minutes per month, preserving headroom below the private-repository
+  allowance;
+- less than 350 MB of Supabase database data, preserving headroom below its 500 MB limit;
+- less than 8 GB in R2, preserving headroom below its 10 GB allowance; and
+- 30 days of rolling database backups in R2.
+
+These are internal guardrails, not promises from the providers. Check provider usage dashboards
+weekly because free-plan limits can change.
+
+## 2. Create the Supabase project
+
+1. Create one Free project in the closest practical region.
+2. In **Connect**, copy the session-pooler connection string. A pooler is usually easier for GitHub's
+   IPv4 runners than a direct IPv6-only endpoint.
+3. Change its scheme to `postgresql+psycopg://` for SQLAlchemy. Percent-encode special characters
+   in the password if the generated URL has not already done so.
+4. Do not run migrations manually. The first workflow dispatch applies the committed Alembic
+   migrations before crawling.
+
+The connection string is a secret. Never put it in `.env.example`, workflow YAML, an issue or a
+commit.
+
+## 3. Create the R2 bucket
+
+1. Create a private bucket, for example `jumia-market-data`.
+2. Create an R2 API token restricted to object read/write for that bucket.
+3. Copy the access-key ID, secret access key and S3 endpoint URL.
+4. Add a lifecycle rule that deletes objects under `backups/` after 30 days. Do not expire
+   `artifacts/`; those responses are evidence for the historical observations and parser versions.
+
+## 4. Add GitHub Actions secrets
+
+In the repository, open **Settings → Secrets and variables → Actions** and create:
+
+| Secret | Value |
+|---|---|
+| `SUPABASE_DATABASE_URL` | SQLAlchemy URL beginning with `postgresql+psycopg://` |
+| `CRAWLER_CONTACT` | Monitored email address or public crawler-contact URL |
+| `CRAWLER_SEED_URLS` | Reviewed Jumia product URLs, one per line, at most 100 |
+| `R2_BUCKET` | Private R2 bucket name |
+| `R2_ENDPOINT_URL` | R2 S3 endpoint URL |
+| `R2_ACCESS_KEY_ID` | Bucket-scoped R2 access key |
+| `R2_SECRET_ACCESS_KEY` | Bucket-scoped R2 secret key |
+
+Keep the seed secret to product-detail URLs that were reviewed against the current robots policy.
+The workflow validates it again and refuses to crawl more than 100 URLs even if the secret is
+accidentally enlarged.
+
+## 5. Test before enabling the schedule
+
+1. Push the repository to GitHub.
+2. Open **Actions → Daily marketplace crawl → Run workflow**.
+3. Confirm both `crawl` and `backup` finish successfully.
+4. In Supabase, confirm that the migration tables, crawl run, observations and health report exist.
+5. In R2, confirm that `artifacts/` and `backups/` contain new compressed objects.
+6. Run the workflow manually a second time on a later observation date and confirm history is
+   appended rather than overwritten.
+7. Enable GitHub email notifications for failed workflows.
+
+The committed cron runs at 00:00 UTC, which is 03:00 Africa/Nairobi. GitHub schedules may begin a
+little late during busy periods; health is measured by completion and observation freshness rather
+than an exact start minute.
+
+## 6. Cost and failure guardrails
+
+- Keep paid AWS resources unprovisioned during this stage.
+- Leave provider auto-upgrades and paid overages disabled where supported.
+- Review GitHub Actions minutes, Supabase database size and R2 storage every Monday.
+- A failed workflow must remain failed; do not add automatic retry loops around robots denials,
+  repeated rate limits or parser regressions.
+- Never use GitHub workflow artifacts for raw marketplace responses or database dumps. Their short
+  retention and quota make them the wrong data store.
+
+## 7. When this deployment has outgrown the free tier
+
+Scale because a measured threshold was crossed, not because a calendar date arrived:
+
+| Signal | Threshold | First upgrade |
+|---|---:|---|
+| Actions consumption | 1,500 minutes/month or a crawl regularly exceeds 40 minutes | Move crawler jobs to the existing ECS/Fargate stack or another paid job runner |
+| Scheduling reliability | Less than 98% healthy/missed-run alerting over 30 days | Managed scheduler and queue |
+| Database size | 350 MB or projected to reach 500 MB within 60 days | Supabase Pro or managed PostgreSQL; retain Alembic schema |
+| Database recovery need | First paying customer or marketplace OAuth credentials stored | Paid automated backups/PITR and managed secret storage |
+| R2 storage | 8 GB | Pay R2 storage overage; keep the same S3-compatible code |
+| Daily target set | More than 1,000 permitted URLs or parallel category jobs are required | Queue-backed workers with bounded per-domain concurrency |
+| Web/API traffic | 75,000 Worker requests/day or CPU limits affect users | Cloudflare Workers Paid and/or deploy FastAPI containers |
+| Product revenue | Three consecutive months covering infrastructure by at least 3× | Add paid AI/image conveniences only when retention data supports them |
+
+Before migration, take and restore-test a database backup. Run the free and paid collectors in
+shadow mode for one observation window, but allow only one of them to write the planned daily
+observation. After the paid path is healthy, disable the GitHub cron and keep the verification
+workflow.

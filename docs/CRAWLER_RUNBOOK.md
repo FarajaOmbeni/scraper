@@ -1,44 +1,62 @@
 # Overnight crawler runbook
 
-## Alert: scheduled task did not launch
+## Near-free deployment: workflow did not launch
 
-1. Open the `jumia-crawler-scheduler-dlq` SQS queue and inspect, but do not delete, the newest event.
-2. Check EventBridge Scheduler metrics and the scheduler execution role.
-3. Verify that the referenced task definition and immutable ECR image tag exist.
-4. After correcting the launch issue, run one task manually using `docs/DEPLOY_AWS.md`.
-5. Delete the DLQ message only after the replacement run finishes healthy.
+1. Open **GitHub → Actions → Daily marketplace crawl** and confirm the workflow exists on the
+   default branch. Scheduled workflows do not run from an unmerged branch.
+2. Check whether GitHub disabled an inactive scheduled workflow or the account exhausted its
+   included Actions minutes.
+3. Check that all secrets listed in `docs/DEPLOY_FREE.md` still exist. Do not print their values.
+4. After correcting the launch problem, use **Run workflow** once and verify both the crawl and
+   backup jobs.
+5. Record the missed date. Never backdate the replacement observation.
 
-## Alert: ECS task exited non-zero
+## Near-free deployment: workflow exited non-zero
 
-1. Open the `/ecs/jumia-crawler` CloudWatch log group and select the latest stream.
+1. Open the failed step without enabling debug-secret logging.
 2. Classify the failure before retrying:
-   - migration/database connection failure;
-   - missing or invalid S3 seed;
+   - migration or Supabase connection failure;
+   - missing, invalid or over-budget seed;
+   - R2 credentials, artifact or backup failure;
    - robots denial or repeated HTTP errors;
    - parser/pipeline failure; or
    - missing or unhealthy persisted health report.
-3. Do not repeatedly retry a robots denial, rate-limit response or parser regression.
-4. Run a single manual replacement task after the cause is corrected.
+3. Inspect the latest `crawl_health_reports` row and retained R2 response evidence when available.
+4. Do not repeatedly retry a robots denial, rate-limit response or parser regression.
+5. Run one manual replacement workflow only after the cause is corrected.
 
 ## Alert: crawl health degraded or critical
 
 The log contains `CRAWL_HEALTH_ALERT` and its run ID, metrics and reason codes. Compare its field
 completeness and coverage with the previous healthy report. For a likely marketplace markup change:
 
-1. set `schedule_enabled = false`, plan and apply immediately;
+1. disable the active schedule so the broken parser cannot create more bad observations;
 2. retain the failed response artifact and parser-failure row;
 3. add the response as a sanitized offline fixture;
 4. update and test the parser; and
 5. deploy and run one manual crawl before re-enabling the schedule.
 
-Never loosen the health thresholds just to make an unexplained failure green.
+On the near-free tier, disable the workflow schedule in GitHub. On the later AWS tier, set
+`schedule_enabled = false` and apply the Terraform change. Never loosen the health thresholds just
+to make an unexplained failure green.
 
 ## Seed rollback
 
-The data bucket has versioning enabled. If a seed update is wrong, restore its previous object
-version, validate it locally with `market-crawler validate-url-file`, and run one task manually.
+Replace `CRAWLER_SEED_URLS` with the last reviewed list, validate the same list locally with
+`market-crawler validate-url-file`, and run one workflow manually. The scheduled runner independently
+enforces `CRAWLER_SCHEDULED_MAX_URLS`.
 
 ## Missed day
 
 A historical gap cannot be recreated as if it were observed on the missed date. After recovery,
 record the incident and replacement run time. Never backdate observations or manufacture snapshots.
+
+## Later AWS scale tier
+
+After a documented scale threshold activates AWS, use its provider-specific controls:
+
+1. inspect the `jumia-crawler-scheduler-dlq` SQS queue without deleting its newest event;
+2. check EventBridge Scheduler, ECS task state and `/ecs/jumia-crawler` CloudWatch logs;
+3. verify the referenced immutable ECR image and RDS connectivity;
+4. run one replacement task using `docs/DEPLOY_AWS.md`; and
+5. delete a DLQ event only after that replacement run is healthy.

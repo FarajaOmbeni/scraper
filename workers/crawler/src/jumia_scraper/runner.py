@@ -76,6 +76,13 @@ def run_scheduled_crawl(
             )
         except ValueError as error:
             raise ScheduledCrawlError(f"seed validation failed: {error}", exit_code=2) from error
+        if target_count > settings.crawler_scheduled_max_urls:
+            raise ScheduledCrawlError(
+                "seed contains "
+                f"{target_count} URLs, exceeding CRAWLER_SCHEDULED_MAX_URLS="
+                f"{settings.crawler_scheduled_max_urls}",
+                exit_code=2,
+            )
 
         if migrate:
             migration_exit = _run_command([sys.executable, "-m", "alembic", "upgrade", "head"])

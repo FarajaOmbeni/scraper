@@ -70,8 +70,9 @@ coverage, parser success, downloader/HTTP errors, pipeline errors and completene
 the previous healthy run. A critical run is marked `FAILED`; a degraded run is marked `PARTIAL`.
 
 Unhealthy reports are also written atomically beneath `.local/alerts` and logged with the
-`CRAWL_HEALTH_ALERT` marker. SCR-009 will route that marker to CloudWatch notifications. Inspect
-recent reports locally with:
+`CRAWL_HEALTH_ALERT` marker. The near-free deployment exposes failures through GitHub Actions and
+email notifications; the later managed tier can route the same signal to dedicated alerting.
+Inspect recent reports locally with:
 
 ```bash
 .venv/bin/market-crawler show-crawl-health --limit 10
@@ -96,12 +97,30 @@ recent reports locally with:
   `parser_failures`; the containing crawl run is marked `PARTIAL`.
 - Local artifacts are written beneath `.local/artifacts`, which is excluded from version control.
 
-## Production container and scheduled runner
+## Near-free overnight deployment
 
-The production image is a non-root Linux container. Its `run-scheduled` command applies pending
-migrations, downloads a bounded reviewed seed from S3, runs one crawl, loads the resulting health
-report, and returns a non-zero process status unless that report is healthy. This makes ECS task
-failure a trustworthy operational signal.
+The default hosted path is deliberately scale-to-zero:
+
+- GitHub Actions runs the short daily crawler job.
+- Supabase Free provides PostgreSQL without changing the SQLAlchemy or Alembic contracts.
+- Cloudflare R2 stores compressed response evidence and rolling database backups through the
+  existing S3-compatible adapter.
+
+The workflow is committed at [`.github/workflows/daily-crawl.yml`](.github/workflows/daily-crawl.yml).
+It applies migrations, enforces a 100-URL daily budget, runs the health-gated crawl and creates a
+compressed database backup. Setup and secret names are documented in
+[`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md).
+
+This path is intended to cost zero while it remains inside provider free allowances. Free services
+have hard limits and no production SLA, so the repository also keeps the container and AWS
+infrastructure as an explicit later scale-up path.
+
+## Container and later managed deployment
+
+The crawler image is a non-root Linux container. Its `run-scheduled` command applies pending
+migrations, downloads a bounded reviewed seed from local or S3-compatible storage, runs one crawl,
+loads the resulting health report, and returns a non-zero process status unless that report is
+healthy. This makes any job runner's failure state a trustworthy operational signal.
 
 Build and inspect the image locally:
 
@@ -117,10 +136,11 @@ the command at the reviewed seed. This performs a live crawl, so the contact and
 .venv/bin/market-crawler run-scheduled --seed-uri .local/reviewed_urls.txt
 ```
 
-When `CRAWLER_ARTIFACT_BUCKET` is set, the pipeline uses conditional S3 writes and preserves the
-same content-addressed storage-key contract as local development. ECS receives the RDS-managed
-password at task startup and assembles the database URL without storing that password in Terraform.
+When `CRAWLER_ARTIFACT_BUCKET` is set, the pipeline uses conditional S3-compatible writes and
+preserves the same content-addressed storage-key contract as local development. The first hosted
+deployment points this adapter to R2.
 
-The AWS activation procedure is in [docs/DEPLOY_AWS.md](docs/DEPLOY_AWS.md), with failure recovery
-in [docs/CRAWLER_RUNBOOK.md](docs/CRAWLER_RUNBOOK.md). The schedule is disabled by default until a
-manual cloud task has completed successfully.
+The AWS activation procedure remains in [docs/DEPLOY_AWS.md](docs/DEPLOY_AWS.md) for the scale-up
+thresholds documented in the plan. Failure recovery for both tiers is in
+[docs/CRAWLER_RUNBOOK.md](docs/CRAWLER_RUNBOOK.md). Do not apply the AWS stack merely to start the
+history collector.

@@ -99,3 +99,30 @@ def test_scheduled_runner_stops_when_migration_fails(monkeypatch: pytest.MonkeyP
         run_scheduled_crawl(_settings(), seed_uri="seed.txt")
 
     assert raised.value.exit_code == 2
+
+
+def test_scheduled_runner_stops_when_seed_exceeds_daily_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def materialize_too_many(*_args: object, **_kwargs: object) -> int:
+        return 101
+
+    monkeypatch.setattr(
+        runner_module,
+        "materialize_reviewed_seed",
+        materialize_too_many,
+    )
+    command_called = False
+
+    def run_command(_command: list[str]) -> int:
+        nonlocal command_called
+        command_called = True
+        return 0
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+
+    with pytest.raises(ScheduledCrawlError, match="CRAWLER_SCHEDULED_MAX_URLS=100") as raised:
+        run_scheduled_crawl(_settings(), seed_uri="seed.txt")
+
+    assert raised.value.exit_code == 2
+    assert command_called is False

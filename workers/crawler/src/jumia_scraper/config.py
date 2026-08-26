@@ -32,6 +32,7 @@ class CrawlerSettings(BaseSettings):
     crawler_object_store_endpoint_url: str = ""
     crawler_object_store_region: str = ""
     crawler_seed_uri: str = ""
+    crawler_scheduled_max_urls: int = Field(default=100, ge=1, le=1_000)
     crawler_discovery_max_sitemaps: int = Field(default=1, ge=1, le=5)
     crawler_discovery_max_urls: int = Field(default=100, ge=1, le=1_000)
     crawler_sitemap_max_decompressed_bytes: int = Field(

@@ -1,17 +1,23 @@
 # Jumia Seller Automation Platform — Implementation Plan
 
-Status: proposed baseline
+Status: active near-free baseline
 Market: Kenya
 Primary principle: begin accumulating compliant, append-only marketplace observations before building the user interface.
 
-Current collector status (SCR-009 implementation):
+Current collector status:
 
 - Production non-root container and health-gated scheduled runner are implemented.
-- Reviewed seeds and compressed response evidence support private S3 storage.
-- AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS DLQ, CloudWatch and SNS is
-  implemented as Terraform and defaults to a disabled schedule.
-- Actual AWS creation and schedule activation are pending account credentials, region/cost approval,
-  an image push and one successful manual cloud run.
+- Reviewed seeds and compressed response evidence support local and S3-compatible storage,
+  including Cloudflare R2.
+- A GitHub Actions daily workflow now runs migrations, enforces a 100-URL budget, performs a
+  health-gated crawl and writes a rolling PostgreSQL backup to R2.
+- The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
+  Cloudflare Pages/Workers and Supabase Auth.
+- AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
+  implemented but is a later scale-up path. Its schedule defaults to disabled.
+- Image-based product search is not part of the product. A product selected from a recommendation
+  retains its identity through sourcing and listing; the uploaded image is used only for listing
+  compliance.
 
 ## 1. Assumptions
 
@@ -20,7 +26,9 @@ This plan assumes:
 - A team of two engineers plus a founder/product owner. With one engineer, expect the elapsed timeline to increase by roughly 50–100 percent.
 - A mobile-first web application, not a native mobile app.
 - Jumia Kenya is the first marketplace. Kilimall and Jiji are added only after separate robots/terms reviews.
-- The crawler uses an identified bot, a fixed egress identity, conservative rate limits, and only permitted public paths. It does not use stealth browsers, fake user agents, or aggressive proxy rotation.
+- The crawler uses an identified bot, conservative rate limits, and only permitted public paths. A
+  fixed egress identity is added only if a marketplace agreement or allowlist requires it. It does
+  not use stealth browsers, fake user agents, or aggressive proxy rotation.
 - The latest public Jumia integration flow is treated as OAuth until verified with a real Kenyan seller account. Credentials and scopes must be validated before the integration timeline is committed.
 - Recommendations are estimates with ranges and confidence levels. The product never presents inferred sales as exact sales.
 
@@ -69,22 +77,28 @@ Target: month 5 onward, improving continuously with accumulated history.
 
 ## 3. Technical baseline
 
-| Layer | Initial choice |
-|---|---|
-| Repository | GitHub monorepo |
-| Frontend | Next.js, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query/Table, ECharts |
-| API | FastAPI, Pydantic, SQLAlchemy, Alembic |
-| Crawling | Python, Scrapy, selectolax, Playwright fallback |
-| Data processing | Polars and Pandera; scikit-learn/statistical methods later |
-| Database | PostgreSQL with native monthly partitions |
-| Scheduling and queues | AWS EventBridge Scheduler, SQS and ECS Fargate |
-| Object storage | Cloudflare R2 using its S3-compatible API |
-| Authentication | Clerk for user identity; application roles and tenants in PostgreSQL |
-| Secrets | AWS KMS envelope encryption |
-| AI | OpenAI Responses API with Structured Outputs and a pinned model snapshot |
-| Image pipeline | Managed background-removal API, Pillow and OpenCV |
-| Monitoring | Sentry, OpenTelemetry and CloudWatch alarms |
-| Infrastructure | Docker, Terraform/OpenTofu and GitHub Actions |
+The first choice is the near-free column. The scale choice is activated only by the thresholds in
+section 7, not merely because time has passed.
+
+| Layer | Near-free launch | Scale-up path |
+|---|---|---|
+| Repository and CI | Private GitHub monorepo; included Actions minutes | Paid Actions or dedicated CI runners if measured usage requires it |
+| Frontend | Next.js static/client application on Cloudflare Pages | Pages/Workers Paid or a managed Next.js host |
+| API | Supabase generated API plus small Cloudflare Pages Functions/Workers | FastAPI, Pydantic and container workers |
+| Crawling | Python, Scrapy and selectolax on scheduled GitHub Actions; Playwright only for a documented necessity | Containerized queue-backed crawlers on ECS Fargate or an equivalent job platform |
+| Data processing | SQL and small Python jobs; Polars as data volume grows | Dedicated job workers and materialized aggregates |
+| Database | Supabase Free PostgreSQL, compact append-only rows, no raw HTML | Supabase Pro or managed PostgreSQL with native monthly partitions and PITR |
+| Object storage | Cloudflare R2 Free using the existing S3-compatible adapter | Paid R2 usage; no application storage rewrite |
+| Authentication | Supabase Auth and database row-level security | Same identity boundary with paid limits/support as needed |
+| Secrets | GitHub encrypted secrets and Cloudflare secrets; no seller tokens before recovery controls are upgraded | Managed secret storage and envelope encryption before marketplace OAuth is enabled |
+| Listing content | Deterministic, editable templates with schema validators | Metered AI generation behind per-tenant limits after revenue validates demand |
+| Image pipeline | Browser/local Pillow/OpenCV compliance tools; preserve the original | Paid or self-hosted background removal only after image volume justifies it |
+| Monitoring | GitHub workflow status/email, persisted crawl health and run summaries | Sentry/OpenTelemetry and managed alarms |
+| Infrastructure | GitHub workflow YAML and Docker; Terraform retained but inactive | Terraform/OpenTofu-managed AWS resources |
+
+There is no cross-market visual lookup in either tier. The recommendation record is the product
+identity carried through selection, sourcing, imaging and listing. If a user sources a different
+product, it is researched as a new product rather than silently rematched from its photograph.
 
 Suggested repository structure:
 
@@ -215,15 +229,19 @@ Objectives:
 
 Work:
 
-- [ ] Deploy a coordinator and crawler container to ECS Fargate.
-- [ ] Trigger runs with EventBridge and distribute work through SQS.
-- [ ] Use a fixed, identifiable crawler egress identity.
+- [x] Add a daily GitHub Actions schedule at 03:00 Africa/Nairobi.
+- [x] Connect the scheduled runner to Supabase PostgreSQL and Cloudflare R2 using existing portable
+  database and S3-compatible contracts.
+- [x] Enforce a 100-URL daily seed budget before migrations or network requests begin.
+- [x] Create a compressed daily database backup in R2 with a documented 30-day lifecycle rule.
+- [ ] Add the required GitHub secrets and complete one successful manual workflow dispatch.
+- [ ] Enable workflow-failure email notifications and verify a deliberately failed test alert.
 - [ ] Start at roughly 10–20 requests per minute per domain; change the limit only after reviewing error rates and policy.
 - [ ] Add exponential backoff, retry budgets and a domain-level circuit breaker.
 - [ ] Implement sitemap/category discovery only for permitted routes.
 - [ ] Reconcile discovered listings with known listings and record first/last seen dates.
 - [ ] Add compressed raw-response retention: all parse failures and changed structures, plus a sample of normal responses.
-- [ ] Add CloudWatch dashboards, Sentry errors and an external heartbeat.
+- [ ] Add a free external heartbeat only if GitHub's workflow notifications prove too slow or noisy.
 - [ ] Write a parser-breakage and failed-run recovery runbook.
 - [ ] Monitor Jumia's robots file and stop affected routes when its policy changes.
 
@@ -340,17 +358,21 @@ Objectives:
 
 Work:
 
-- [ ] Implement Clerk authentication and tenant-aware PostgreSQL records.
+- [ ] Implement Supabase Auth, row-level-security policies and tenant-aware PostgreSQL records.
 - [ ] Build mobile-first category onboarding.
 - [ ] Build opportunity shortlist and product-history views.
 - [ ] Show market price range, component scores, data freshness and confidence.
 - [ ] Build target-margin and maximum-buy-cost scenarios.
 - [ ] Let users enter actual landed cost and compare price scenarios.
 - [ ] Store saved opportunities and sourcing status.
-- [ ] Add image upload using signed object-storage URLs.
-- [ ] Remove the background, apply a pure-white canvas and output a 1500×1500 image.
+- [ ] Carry the selected recommendation ID through sourcing, imaging and listing so the product is
+  never rediscovered from its photo.
+- [ ] Add image upload using signed R2 object-storage URLs.
+- [ ] Apply browser/local background processing, a pure-white canvas and a 1500×1500 output without
+  a paid per-image API in the launch tier.
 - [ ] Validate dimensions, blur, mask coverage, cropping and likely watermark/text issues.
-- [ ] Generate listing content with strict JSON Schema output.
+- [ ] Generate a first listing draft from deterministic category templates with strict JSON Schema
+  output; keep metered AI behind a disabled feature flag.
 - [ ] Run deterministic category, attribute, length and prohibited-content validators.
 - [ ] Require user approval and retain the generated/edited diff.
 - [ ] Export a Jumia-ready listing package when direct publishing is unavailable.
@@ -363,14 +385,14 @@ MVP non-goals:
 - Dynamic repricing.
 - Native mobile apps.
 - Multi-country support.
-- Cross-market visual matching on every discovered product.
+- Image-based product discovery or visual matching.
 
 Exit gate:
 
 - A seller can go from category selection to an approved exportable listing without staff editing database records.
 - The price result cannot be shown as profitable without a landed-cost input or explicit maximum-buy-cost framing.
 - At least 90 percent of an internal listing test set passes deterministic schema validation.
-- All AI output remains reviewable and editable before export/submission.
+- All generated output remains reviewable and editable before export/submission.
 - Ten representative image uploads are processed successfully and retain their originals.
 
 ### Phase F — Automation MVP and internal store, weeks 10–16
@@ -383,7 +405,8 @@ Objectives:
 Work:
 
 - [ ] Implement OAuth callback, token refresh and connection-health checks.
-- [ ] Encrypt marketplace tokens with KMS and exclude them from logs and error payloads.
+- [ ] Upgrade to managed secret storage and encrypted marketplace-token storage before enabling OAuth;
+  exclude tokens from logs and error payloads.
 - [ ] Implement shop, category and attribute-schema synchronization.
 - [ ] Add idempotent listing submission using an outbox and operation audit log.
 - [ ] Track asynchronous feed/QC status and rejection reasons.
@@ -433,6 +456,30 @@ Beta success indicators:
 
 ## 7. Incremental roadmap after MVP
 
+### Scale-up gate — activate only after measured pressure or revenue
+
+The free deployment is intentionally temporary but not time-limited. Move one layer at a time when
+its threshold is crossed:
+
+| Layer | Near-free warning threshold | Scale action |
+|---|---:|---|
+| GitHub Actions crawler | 1,500 minutes/month, regular 40-minute runs, or parallel jobs required | Activate the existing ECS/Fargate job, EventBridge schedule and SQS queue |
+| Schedule reliability | Fewer than 98 percent healthy scheduled runs over 30 days | Add managed scheduling, dead-letter handling and external heartbeat alerts |
+| Supabase database | 350 MB used or forecast to reach 500 MB within 60 days | Move to Supabase Pro or managed PostgreSQL and enable PITR |
+| Credentials/recovery | Before storing the first external seller OAuth token | Add managed secrets, production backups and a tested restore procedure |
+| Cloudflare R2 | 8 GB used | Pay only for R2 overage and add evidence-retention tiers |
+| Crawl coverage | More than 1,000 permitted product URLs/day | Shard work through a queue while preserving domain-level rate limits |
+| Application traffic | 75,000 Worker requests/day or Worker CPU limits affect requests | Upgrade Workers and deploy FastAPI containers where long-running work is needed |
+| Paid convenience features | At least three months where recurring revenue covers total infrastructure by 3× | Evaluate metered AI or image services with per-tenant caps and measured retention impact |
+
+Migration procedure:
+
+1. Take and restore-test a fresh database backup.
+2. Deploy the paid component with the same Alembic schema and object-storage contract.
+3. Shadow one observation window without allowing duplicate writers for the same planned window.
+4. Verify health, coverage and cost dashboards.
+5. Disable the replaced free job; retain GitHub Actions for tests and controlled manual recovery.
+
 ### Months 5–6 — reliability and recommendation quality
 
 - Increase history-dependent feature windows.
@@ -442,12 +489,11 @@ Beta success indicators:
 - Add recommendation watchlists and price/demand alerts.
 - Add role-based access for seller staff.
 - Add score-version A/B evaluation without silently changing existing saved analyses.
-- Add cached SerpApi Google Lens refinement only for selected, photographed products.
 
 ### Months 6–8 — cross-market signals
 
 - Enable Kilimall and/or Jiji adapters only where documented collection is permitted.
-- Build canonical-product matching using identifiers first, normalized brand/model text second, and image similarity last.
+- Build canonical-product matching using identifiers first and normalized brand/model text second.
 - Store match confidence and provide a human review queue.
 - Add “present elsewhere, absent on Jumia” signals only above a strict match threshold.
 - Add Google Trends through a provider interface; use the official API if access has been granted.
@@ -496,7 +542,7 @@ Beta success indicators:
 - OpenAPI contract tests between FastAPI and the generated TypeScript client.
 - Jumia sandbox/staging contract tests where available.
 - Recorded, redacted marketplace API fixtures for deterministic CI.
-- AI schema validation and a fixed listing-quality evaluation set.
+- Generated-listing schema validation and a fixed listing-quality evaluation set.
 - Image pipeline golden files and perceptual comparisons.
 - M-Pesa callback idempotency and reconciliation tests.
 
@@ -510,7 +556,7 @@ Every production crawl must expose:
 - Parse success and insert rate.
 - Unique listing count and change from baseline.
 - Field completeness by page type.
-- Queue age and retry/dead-letter counts.
+- Queue age and retry/dead-letter counts when queue-backed scale workers are enabled.
 - Freshness of the newest observation by category.
 
 Alert severities:
@@ -535,9 +581,11 @@ Required runbooks:
 
 - Assign `tenant_id` to every customer-owned row from the first schema migration.
 - Enforce tenant access in the API and with PostgreSQL row-level security where practical.
-- Store seller tokens encrypted with tenant-specific context using KMS envelope encryption.
+- Do not store seller OAuth tokens on the free tier. Before enabling seller connections, move token
+  handling to managed secret storage with tenant-specific encryption context.
 - Use short-lived signed URLs for private images.
-- Keep original product images private unless temporarily exposed for an approved visual-search operation.
+- Keep original product images private; image processing must not expose them to a product-search
+  service.
 - Redact tokens, customer addresses and phone numbers from logs and error reporting.
 - Maintain an audit log for listing, price, stock and order-state mutations.
 - Enable encrypted backups and point-in-time recovery before external beta.
@@ -555,7 +603,7 @@ Required runbooks:
 | Current fee schedule | Week 3 | Mark calculations unavailable; do not use stale silent defaults |
 | Kilimall/Jiji collection permission | Week 4 | Do not enable those adapters |
 | Google Trends official API access | Week 6 | Provider disabled or approved paid fallback |
-| Background-removal vendor | Week 7 | Evaluate two vendors on the same image set |
+| Background-removal approach | Week 7 | Browser/local processing; no paid vendor before revenue |
 | M-Pesa production credentials | Before paid beta | Free/invoiced closed beta |
 
 ## 12. First backlog, in order
@@ -565,10 +613,10 @@ Required runbooks:
 3. `SCR-003` — Initial database migration for runs, listings, observations and artifacts.
 4. `SCR-004` — One Jumia page fixture and HTTP parser.
 5. `SCR-005` — Append-only persistence and idempotent retry behavior.
-6. `SCR-006` — Raw artifact storage and content hashing. **Implemented locally; R2 adapter pending deployment.**
+6. `SCR-006` — Raw artifact storage and content hashing. **Implemented with local and R2-compatible adapters.**
 7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded, review-first sitemap output.**
 8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
-9. `SCR-009` — ECS/SQS/EventBridge deployment.
+9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented; secrets and first manual cloud run remain.**
 10. `SCR-010` — Seven-day reliability run and operational review.
 11. `DATA-001` — Rank observation model and permitted category-rank parser.
 12. `DATA-002` — Initial rolling price/review/rank features.
@@ -576,6 +624,7 @@ Required runbooks:
 14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests.
 15. `API-001` — Real Jumia Kenya authentication spike.
 16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
+17. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.
 
