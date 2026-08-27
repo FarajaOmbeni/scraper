@@ -242,7 +242,8 @@ Objectives:
 
 Work:
 
-- [x] Add GitHub Actions schedules at 03:00, 11:00 and 19:00 Africa/Nairobi.
+- [x] Add GitHub Actions schedules at 03:17, 11:17 and 19:17 Africa/Nairobi, offset from
+  minute zero to reduce GitHub scheduler congestion.
 - [x] Connect the scheduled runner to Supabase PostgreSQL and Cloudflare R2 using existing portable
   database and S3-compatible contracts.
 - [x] Add autonomous bounded sitemap discovery and persist its shard cursor and target cohort.

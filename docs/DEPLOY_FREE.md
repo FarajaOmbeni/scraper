@@ -76,10 +76,11 @@ Every crawler execution also generates a persisted daily data-quality snapshot a
 coverage/category summary to the workflow page. The step is initially non-blocking: crawl-health
 failures still fail the workflow, while a reporting-only defect does not interrupt collection.
 
-The committed cron runs at 00:00, 08:00 and 16:00 UTC: 03:00, 11:00 and 19:00 in Nairobi. Each run
-claims a different 80-target batch. Only the 03:00 run creates a database backup. GitHub schedules
-may begin late during busy periods; health is measured by daily cohort coverage rather than an
-exact start minute.
+The committed cron runs at 00:17, 08:17 and 16:17 UTC: 03:17, 11:17 and 19:17 in Nairobi. The
+17-minute offset avoids GitHub Actions' documented top-of-hour congestion, where scheduled events
+can be delayed or dropped. Each run claims a different 80-target batch. Only the 03:17 run creates
+a database backup. GitHub schedules may still begin late during busy periods; health is measured
+by daily cohort coverage rather than an exact start minute.
 
 ## 6. Cohort rotation and reset
 

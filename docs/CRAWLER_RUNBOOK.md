@@ -63,7 +63,7 @@ after all configured discovery attempts, or if invalid redirects increase sharpl
 Run `market-crawler show-data-quality --limit 5` and compare planned coverage, parser failures,
 freshness, null rates and category distribution. Coverage is measured against targets planned so
 far, so each of the three daily batches can be assessed without waiting for the final run. The
-separate cohort-coverage value should approach 100 percent after the 19:00 Nairobi batch.
+separate cohort-coverage value should approach 100 percent after the 19:17 Nairobi batch.
 
 Treat a single missing optional field as a baseline input, not automatically as parser breakage.
 Investigate abrupt changes, a missing observation date, duplicate keys, freshness above 26 hours or
