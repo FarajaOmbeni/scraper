@@ -95,6 +95,17 @@ market-crawler reset-monitoring --scope all --apply
 The next scheduled run automatically fills retired slots from later sitemap shards. Previously
 monitored URLs are not selected again, and observations are never removed.
 
+Invalid targets are handled automatically after a run passes the global crawl-health gate:
+
+- `404`/`410` responses and failed redirects away from the requested product URL retire immediately;
+- an otherwise ambiguous parse failure retires after
+  `CRAWLER_TARGET_FAILURE_THRESHOLD` consecutive healthy runs (default: three);
+- a successful parse clears the target's failure counter; and
+- the same workflow advances discovery and fills any newly vacant slots.
+
+Keep the threshold at three initially. Lowering it increases churn and makes isolated parser issues
+more likely to be mistaken for dead products.
+
 ## 7. Cost and failure guardrails
 
 - Keep paid AWS resources unprovisioned during this stage.

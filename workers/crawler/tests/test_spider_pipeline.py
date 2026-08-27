@@ -30,7 +30,7 @@ from jumia_scraper.spiders.jumia_products import JumiaProductsSpider
 from pydantic import HttpUrl
 from scrapy import Spider
 from scrapy.crawler import Crawler
-from scrapy.http import HtmlResponse
+from scrapy.http import HtmlResponse, Request
 from scrapy.settings import Settings
 from scrapy.statscollectors import MemoryStatsCollector
 from sqlalchemy import Engine, create_engine, func, select
@@ -122,12 +122,17 @@ def test_spider_parses_response_and_counts_success(
         url="https://www.jumia.co.ke/product.html",
         body=(FIXTURES / "jumia_product.html").read_bytes(),
         encoding="utf-8",
+        request=Request(
+            "https://www.jumia.co.ke/fixture-product-123.html",
+            meta={"monitoring_target_url": "https://www.jumia.co.ke/fixture-product-123.html"},
+        ),
     )
 
     item = spider.parse(response)
 
     assert item is not None
     assert item["parsed_listing"]["source_listing_id"] == "ACME-SPK-001"
+    assert str(item["requested_url"]) == "https://www.jumia.co.ke/fixture-product-123.html"
     assert item["body"] == response.body
     assert item["parse_error_message"] is None
     assert crawler.stats.get_value("parser/success") == 1

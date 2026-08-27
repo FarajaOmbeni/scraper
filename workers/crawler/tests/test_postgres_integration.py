@@ -74,6 +74,7 @@ def test_partitioned_table_and_database_immutability_trigger() -> None:
         artifact = RawArtifact(
             crawl_run_id=run.id,
             source="jumia_ke",
+            requested_url="https://www.jumia.co.ke/postgres-artifact-smoke.html",
             response_url="https://www.jumia.co.ke/postgres-artifact-smoke.html",
             url_sha256="a" * 64,
             storage_backend="test",

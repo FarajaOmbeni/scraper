@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -34,6 +35,7 @@ def _retained_headers(response: Response) -> dict[str, str]:
 class JumiaProductsSpider(scrapy.Spider):
     name = "jumia_products"
     allowed_domains: ClassVar[list[str]] = ["www.jumia.co.ke", "jumia.co.ke"]
+    handle_httpstatus_list: ClassVar[list[int]] = [404, 410]
 
     def __init__(self, url_file: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -44,6 +46,14 @@ class JumiaProductsSpider(scrapy.Spider):
         if not path.is_file():
             raise ValueError(f"URL file does not exist: {path}")
         self.start_urls = load_reviewed_seed(path)
+
+    async def start(self) -> AsyncIterator[Any]:
+        for url in self.start_urls:
+            yield scrapy.Request(
+                url,
+                callback=self.parse,
+                meta={"monitoring_target_url": url},
+            )
 
     def parse(self, response: Response, **kwargs: Any) -> Any:
         fetched_at = datetime.now(UTC)
@@ -61,7 +71,14 @@ class JumiaProductsSpider(scrapy.Spider):
             self.crawler.stats.inc_value("parser/success")
 
         headers = _retained_headers(response)
+        request = getattr(response, "request", None)
+        requested_url = (
+            request.meta.get("monitoring_target_url", response.url)
+            if request is not None
+            else response.url
+        )
         capture = CrawledResponse(
+            requested_url=HttpUrl(requested_url),
             response_url=HttpUrl(response.url),
             fetched_at=fetched_at,
             http_status=response.status,

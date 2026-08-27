@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sqlalchemy import select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from jumia_scraper.config import CrawlerSettings
@@ -36,12 +37,73 @@ class AutonomousCrawlResult:
     target_count: int
     discovered_count: int
     rotated_count: int
+    invalid_retired_count: int
+    replacement_count: int
     run_id: str | None
     created_at: datetime
 
 
 def _run_command(command: list[str]) -> int:
     return subprocess.run(command, check=False).returncode
+
+
+def _fill_monitoring_deficit(
+    settings: CrawlerSettings,
+    engine: Engine,
+    temporary_root: Path,
+    *,
+    now: datetime,
+    phase: str,
+) -> int:
+    from jumia_scraper.autonomy import (
+        activate_candidates,
+        active_deficit,
+        advance_discovery_shard,
+        sync_control,
+    )
+
+    activated = 0
+    for attempt in range(settings.crawler_discovery_attempts_per_run):
+        with Session(engine) as session:
+            control = sync_control(session, settings, now=now)
+            if active_deficit(session, control) == 0:
+                break
+            shard_offset = control.discovery_shard_offset
+
+        discovery_path = temporary_root / f"discovery-{phase}-{attempt}.txt"
+        discovery_exit = _run_command(
+            [
+                sys.executable,
+                "-m",
+                "scrapy",
+                "crawl",
+                "jumia_sitemap_discovery",
+                "-a",
+                f"output_file={discovery_path}",
+                "-a",
+                f"max_sitemaps={settings.crawler_discovery_max_sitemaps}",
+                "-a",
+                f"max_urls={settings.crawler_discovery_max_urls}",
+                "-a",
+                f"shard_offset={shard_offset}",
+            ]
+        )
+        if discovery_exit:
+            raise ScheduledCrawlError(
+                f"autonomous discovery failed with exit code {discovery_exit}",
+                exit_code=2,
+            )
+        candidates = load_reviewed_seed(discovery_path)
+        with Session(engine) as session:
+            control = sync_control(session, settings, now=now)
+            activated += activate_candidates(session, control, candidates, now=now)
+            advance_discovery_shard(
+                control,
+                amount=settings.crawler_discovery_max_sitemaps,
+                now=now,
+            )
+            session.commit()
+    return activated
 
 
 def latest_health_report(
@@ -141,11 +203,9 @@ def run_autonomous_crawl(
     migrate: bool = True,
 ) -> AutonomousCrawlResult:
     from jumia_scraper.autonomy import (
-        activate_candidates,
-        active_deficit,
-        advance_discovery_shard,
         claim_due_targets,
         maybe_auto_rotate,
+        reconcile_healthy_run_targets,
         release_claimed_targets,
         sync_control,
     )
@@ -171,47 +231,13 @@ def run_autonomous_crawl(
                 rotated_count = maybe_auto_rotate(session, control, now=now)
                 session.commit()
 
-            for attempt in range(settings.crawler_discovery_attempts_per_run):
-                with Session(engine) as session:
-                    control = sync_control(session, settings, now=now)
-                    if active_deficit(session, control) == 0:
-                        break
-                    shard_offset = control.discovery_shard_offset
-
-                discovery_path = temporary_root / f"discovery-{attempt}.txt"
-                discovery_exit = _run_command(
-                    [
-                        sys.executable,
-                        "-m",
-                        "scrapy",
-                        "crawl",
-                        "jumia_sitemap_discovery",
-                        "-a",
-                        f"output_file={discovery_path}",
-                        "-a",
-                        "max_sitemaps=1",
-                        "-a",
-                        f"max_urls={settings.crawler_discovery_max_urls}",
-                        "-a",
-                        f"shard_offset={shard_offset}",
-                    ]
-                )
-                if discovery_exit:
-                    raise ScheduledCrawlError(
-                        f"autonomous discovery failed with exit code {discovery_exit}",
-                        exit_code=2,
-                    )
-                candidates = load_reviewed_seed(discovery_path)
-                with Session(engine) as session:
-                    control = sync_control(session, settings, now=now)
-                    discovered_count += activate_candidates(
-                        session,
-                        control,
-                        candidates,
-                        now=now,
-                    )
-                    advance_discovery_shard(control, amount=1, now=now)
-                    session.commit()
+            discovered_count += _fill_monitoring_deficit(
+                settings,
+                engine,
+                temporary_root,
+                now=now,
+                phase="before-crawl",
+            )
 
             with Session(engine) as session:
                 control = sync_control(session, settings, now=now)
@@ -228,6 +254,8 @@ def run_autonomous_crawl(
                     target_count=0,
                     discovered_count=discovered_count,
                     rotated_count=rotated_count,
+                    invalid_retired_count=0,
+                    replacement_count=0,
                     run_id=None,
                     created_at=now,
                 )
@@ -250,11 +278,34 @@ def run_autonomous_crawl(
                     session.commit()
                 raise
 
+            with Session(engine) as session:
+                reconciliation = reconcile_healthy_run_targets(
+                    session,
+                    crawl_run_id=result.run_id,
+                    claimed_urls=claimed_urls,
+                    failure_threshold=settings.crawler_target_failure_threshold,
+                    now=datetime.now(UTC),
+                )
+                session.commit()
+
+            replacement_count = 0
+            if reconciliation.retired:
+                replacement_count = _fill_monitoring_deficit(
+                    settings,
+                    engine,
+                    temporary_root,
+                    now=datetime.now(UTC),
+                    phase="after-crawl",
+                )
+                discovered_count += replacement_count
+
             return AutonomousCrawlResult(
                 status=result.status,
                 target_count=result.target_count,
                 discovered_count=discovered_count,
                 rotated_count=rotated_count,
+                invalid_retired_count=reconciliation.retired,
+                replacement_count=replacement_count,
                 run_id=result.run_id,
                 created_at=result.created_at,
             )

@@ -191,6 +191,7 @@ class RawArtifact(Base):
         Uuid, ForeignKey("crawl_runs.id"), nullable=False
     )
     source: Mapped[str] = mapped_column(String(32), nullable=False)
+    requested_url: Mapped[str] = mapped_column(Text, nullable=False)
     response_url: Mapped[str] = mapped_column(Text, nullable=False)
     url_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     storage_backend: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -300,6 +301,10 @@ class MonitoringTarget(Base):
     __tablename__ = "monitoring_targets"
     __table_args__ = (
         UniqueConstraint("source", "canonical_url", name="uq_monitoring_target_source_url"),
+        CheckConstraint(
+            "consecutive_failures >= 0",
+            name="ck_monitoring_target_failures_nonnegative",
+        ),
         Index(
             "ix_monitoring_target_due",
             "source",
@@ -327,6 +332,11 @@ class MonitoringTarget(Base):
     activated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_planned_date: Mapped[date | None] = mapped_column(Date)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retirement_reason: Mapped[str | None] = mapped_column(String(64))
 
 
 class ImmutableObservationError(RuntimeError):

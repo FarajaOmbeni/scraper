@@ -53,6 +53,7 @@ def show_live_config() -> None:
                 "target_capacity": settings.crawler_target_capacity,
                 "exploration_percent": settings.crawler_exploration_percent,
                 "auto_rotate_days": settings.crawler_auto_rotate_days,
+                "target_failure_threshold": settings.crawler_target_failure_threshold,
             },
             indent=2,
         )
@@ -150,6 +151,7 @@ def show_monitoring() -> None:
                     "target_capacity": summary.target_capacity,
                     "discovery_shard_offset": summary.discovery_shard_offset,
                     "auto_rotate_days": summary.auto_rotate_days,
+                    "failing_active": summary.failing_active,
                 }
     finally:
         engine.dispose()

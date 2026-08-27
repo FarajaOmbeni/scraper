@@ -7,7 +7,17 @@ from uuid import UUID
 import jumia_scraper.runner as runner_module
 import pytest
 from jumia_scraper.config import CrawlerSettings
-from jumia_scraper.models import Base, CrawlHealthReport, CrawlHealthStatus, MonitoringTarget
+from jumia_scraper.models import (
+    ArtifactRetentionClass,
+    ArtifactRetentionReason,
+    Base,
+    CrawlHealthReport,
+    CrawlHealthStatus,
+    CrawlRun,
+    MonitoringTarget,
+    MonitoringTargetStatus,
+    RawArtifact,
+)
 from jumia_scraper.runner import (
     ScheduledCrawlError,
     ScheduledCrawlResult,
@@ -250,3 +260,107 @@ def test_autonomous_runner_releases_claims_after_failed_crawl(
         assert target is not None
         assert target.last_planned_date is None
     engine.dispose()
+
+
+def test_autonomous_runner_replaces_invalid_target_in_same_workflow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'replacement.sqlite3'}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    settings = CrawlerSettings(
+        database_url=database_url,
+        crawler_contact="crawl@example.test",
+        crawler_live_fetch_enabled=True,
+        crawler_target_capacity=1,
+        crawler_exploration_percent=0,
+        crawler_scheduled_max_urls=1,
+        crawler_discovery_max_urls=1,
+        crawler_discovery_attempts_per_run=1,
+    )
+    discovered_urls = iter(
+        [
+            "https://www.jumia.co.ke/product-100.html",
+            "https://www.jumia.co.ke/product-101.html",
+        ]
+    )
+
+    def run_command(command: list[str]) -> int:
+        output_argument = next(
+            (argument for argument in command if argument.startswith("output_file=")),
+            None,
+        )
+        if output_argument is not None:
+            Path(output_argument.removeprefix("output_file=")).write_text(
+                f"{next(discovered_urls)}\n"
+            )
+        return 0
+
+    run_id = UUID("80c95ba3-2fb4-4d9c-b3ed-ff67e4fd999c")
+
+    def scheduled_result(
+        _settings: CrawlerSettings, *, seed_uri: str, migrate: bool
+    ) -> ScheduledCrawlResult:
+        assert migrate is False
+        requested_url = Path(seed_uri).read_text().strip()
+        fetched_at = datetime.now(UTC)
+        database_engine = create_engine(database_url)
+        with Session(database_engine) as session:
+            session.add(
+                CrawlRun(
+                    id=run_id,
+                    source="jumia_ke",
+                    run_type="daily",
+                    scheduled_for=fetched_at,
+                    parser_version="test-v1",
+                )
+            )
+            session.add(
+                RawArtifact(
+                    crawl_run_id=run_id,
+                    source="jumia_ke",
+                    requested_url=requested_url,
+                    response_url="https://www.jumia.co.ke/womens-jeans/?oos=1",
+                    url_sha256="a" * 64,
+                    storage_backend="test",
+                    storage_key="tests/invalid.html.gz",
+                    content_type="text/html",
+                    content_encoding="gzip",
+                    http_status=200,
+                    response_headers={},
+                    content_sha256="b" * 64,
+                    uncompressed_size=100,
+                    compressed_size=50,
+                    parser_version="test-v1",
+                    retention_class=ArtifactRetentionClass.EXTENDED,
+                    retention_reason=ArtifactRetentionReason.PARSE_FAILURE,
+                    fetched_at=fetched_at,
+                )
+            )
+            session.commit()
+        database_engine.dispose()
+        return ScheduledCrawlResult(
+            run_id=str(run_id),
+            status="healthy",
+            target_count=1,
+            created_at=fetched_at,
+        )
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+    monkeypatch.setattr(runner_module, "run_scheduled_crawl", scheduled_result)
+
+    result = run_autonomous_crawl(settings, migrate=False)
+
+    assert result.invalid_retired_count == 1
+    assert result.replacement_count == 1
+    assert result.discovered_count == 2
+    database_engine = create_engine(database_url)
+    with Session(database_engine) as session:
+        active = session.scalar(
+            select(MonitoringTarget).where(MonitoringTarget.status == MonitoringTargetStatus.ACTIVE)
+        )
+        assert active is not None
+        assert active.canonical_url == "https://www.jumia.co.ke/product-101.html"
+    database_engine.dispose()

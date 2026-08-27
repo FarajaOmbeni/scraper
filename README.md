@@ -66,6 +66,13 @@ The default 240-product cohort contains 192 long-lived core products and 48 expl
 All are observed once per day across three disjoint 80-product runs. Every 30 days only the
 exploration lane rotates, preserving the core history needed for demand estimates.
 
+After every healthy crawl, the runner reconciles each response to the original requested target.
+A confirmed `404`/`410` or a product URL that redirects to a non-product page is retired
+immediately. An ambiguous same-URL parse failure must recur across three healthy runs before
+retirement, which prevents a marketplace-wide markup change from wiping out the cohort. Successful
+responses reset the failure counter. Retired slots are filled from a later sitemap shard in the
+same workflow; observations and raw evidence remain append-only.
+
 Inspect or safely reset the cohort with:
 
 ```bash
@@ -76,6 +83,9 @@ Inspect or safely reset the cohort with:
 
 Use `--scope all` only when intentionally starting a completely different cohort. A reset retires
 targets; it never deletes historical observations or raw evidence.
+
+`show-monitoring` includes `failing_active`, which should normally remain zero. The autonomous run
+result also reports `invalid_retired_count` and `replacement_count` for each batch.
 
 ## Crawl health and alerts
 

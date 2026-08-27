@@ -64,6 +64,8 @@ def test_discovery_has_hard_safety_limits() -> None:
         CrawlerSettings(crawler_exploration_percent=101)
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_auto_rotate_days=366)
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_target_failure_threshold=1)
 
 
 def test_cloud_database_fields_build_encoded_dsn() -> None:

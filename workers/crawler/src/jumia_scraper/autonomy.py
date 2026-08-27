@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -10,10 +11,12 @@ from sqlalchemy.orm import Session
 
 from jumia_scraper.config import CrawlerSettings
 from jumia_scraper.models import (
+    ArtifactRetentionReason,
     CrawlerControl,
     MonitoringLane,
     MonitoringTarget,
     MonitoringTargetStatus,
+    RawArtifact,
 )
 
 SOURCE = "jumia_ke"
@@ -29,10 +32,19 @@ class MonitoringSummary:
     target_capacity: int
     discovery_shard_offset: int
     auto_rotate_days: int
+    failing_active: int
 
     @property
     def active_total(self) -> int:
         return self.active_core + self.active_exploration
+
+
+@dataclass(frozen=True, slots=True)
+class TargetReconciliation:
+    checked: int
+    succeeded: int
+    failed: int
+    retired: int
 
 
 def _aware_utc(value: datetime) -> datetime:
@@ -117,7 +129,12 @@ def maybe_auto_rotate(
     due_at = _aware_utc(control.last_rotation_at) + timedelta(days=control.auto_rotate_days)
     if now < due_at:
         return 0
-    retired = retire_targets(session, scope="exploration", now=now)
+    retired = retire_targets(
+        session,
+        scope="exploration",
+        now=now,
+        reason="scheduled_rotation",
+    )
     control.last_rotation_at = now
     control.updated_at = now
     session.flush()
@@ -129,6 +146,7 @@ def retire_targets(
     *,
     scope: ResetScope,
     now: datetime,
+    reason: str = "manual_reset",
 ) -> int:
     conditions = [
         MonitoringTarget.source == SOURCE,
@@ -140,12 +158,93 @@ def retire_targets(
     for target in targets:
         target.status = MonitoringTargetStatus.RETIRED
         target.retired_at = now
+        target.retirement_reason = reason
     control = session.get(CrawlerControl, SOURCE)
     if control is not None:
         control.last_rotation_at = now
         control.updated_at = now
     session.flush()
     return len(targets)
+
+
+def reconcile_healthy_run_targets(
+    session: Session,
+    *,
+    crawl_run_id: str,
+    claimed_urls: list[str],
+    failure_threshold: int,
+    now: datetime,
+) -> TargetReconciliation:
+    """Apply target outcomes only after the run has passed the global health gate."""
+    if not claimed_urls:
+        return TargetReconciliation(checked=0, succeeded=0, failed=0, retired=0)
+
+    try:
+        run_id = uuid.UUID(crawl_run_id)
+    except ValueError:
+        return TargetReconciliation(checked=0, succeeded=0, failed=0, retired=0)
+
+    targets = {
+        target.canonical_url: target
+        for target in session.scalars(
+            select(MonitoringTarget).where(
+                MonitoringTarget.source == SOURCE,
+                MonitoringTarget.status == MonitoringTargetStatus.ACTIVE,
+                MonitoringTarget.canonical_url.in_(claimed_urls),
+            )
+        ).all()
+    }
+    artifacts_by_target: dict[str, RawArtifact] = {}
+    artifacts = session.scalars(
+        select(RawArtifact)
+        .where(
+            RawArtifact.crawl_run_id == run_id,
+            RawArtifact.source == SOURCE,
+            RawArtifact.requested_url.in_(claimed_urls),
+        )
+        .order_by(RawArtifact.fetched_at)
+    ).all()
+    for artifact in artifacts:
+        artifacts_by_target[artifact.requested_url] = artifact
+
+    succeeded = 0
+    failed = 0
+    retired = 0
+    for url, artifact in artifacts_by_target.items():
+        target = targets.get(url)
+        if target is None:
+            continue
+        target.last_checked_at = artifact.fetched_at
+        if artifact.retention_reason != ArtifactRetentionReason.PARSE_FAILURE:
+            target.consecutive_failures = 0
+            target.last_success_at = artifact.fetched_at
+            succeeded += 1
+            continue
+
+        failed += 1
+        target.last_failure_at = artifact.fetched_at
+        target.consecutive_failures += 1
+        retirement_reason: str | None = None
+        if artifact.http_status in {404, 410}:
+            retirement_reason = "http_gone"
+        elif artifact.response_url != artifact.requested_url:
+            retirement_reason = "invalid_redirect"
+        elif target.consecutive_failures >= failure_threshold:
+            retirement_reason = "repeated_parse_failure"
+
+        if retirement_reason is not None:
+            target.status = MonitoringTargetStatus.RETIRED
+            target.retired_at = now
+            target.retirement_reason = retirement_reason
+            retired += 1
+
+    session.flush()
+    return TargetReconciliation(
+        checked=len(artifacts_by_target),
+        succeeded=succeeded,
+        failed=failed,
+        retired=retired,
+    )
 
 
 def activate_candidates(
@@ -270,6 +369,18 @@ def monitoring_summary(
         )
         or 0
     )
+    failing_active = int(
+        session.scalar(
+            select(func.count())
+            .select_from(MonitoringTarget)
+            .where(
+                MonitoringTarget.source == SOURCE,
+                MonitoringTarget.status == MonitoringTargetStatus.ACTIVE,
+                MonitoringTarget.consecutive_failures > 0,
+            )
+        )
+        or 0
+    )
     due = int(
         session.scalar(
             select(func.count())
@@ -293,4 +404,5 @@ def monitoring_summary(
         target_capacity=control.target_capacity,
         discovery_shard_offset=control.discovery_shard_offset,
         auto_rotate_days=control.auto_rotate_days,
+        failing_active=failing_active,
     )

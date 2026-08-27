@@ -134,7 +134,9 @@ def persist_raw_artifact(
     parser_version: str,
 ) -> tuple[RawArtifact, bool]:
     response_url = str(capture.response_url)
-    url_sha256 = hashlib.sha256(response_url.encode()).hexdigest()
+    # Identity follows the requested monitoring target so several dead products that redirect to
+    # the same category page still retain separate outcome records.
+    url_sha256 = hashlib.sha256(capture.target_url.encode()).hexdigest()
     if hashlib.sha256(capture.body).hexdigest() != stored.content_sha256:
         raise ValueError("stored artifact content hash does not match response body")
 
@@ -152,6 +154,7 @@ def persist_raw_artifact(
     artifact = RawArtifact(
         crawl_run_id=crawl_run.id,
         source=capture.source,
+        requested_url=capture.target_url,
         response_url=response_url,
         url_sha256=url_sha256,
         storage_backend=stored.storage_backend,

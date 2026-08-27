@@ -47,6 +47,17 @@ Inspect `market-crawler show-monitoring` first. Preview a reset with
 count is expected. Use `--scope all` only for an intentional complete cohort change. A reset retires
 targets and causes the next run to discover replacements; it never deletes observations.
 
+## Active target failures or automatic retirement
+
+Run `market-crawler show-monitoring` and inspect `failing_active`. A non-zero value means one or more
+same-URL parse failures are below the configured retirement threshold; it does not mean their
+history was deleted. Check the retained R2 artifacts before changing the threshold.
+
+The `run-autonomous` result reports targets retired as invalid and replacements activated. If the
+replacement count is lower than the retired count, leave the next scheduled run enabled: it will
+continue from the next sitemap shard. Investigate only if the active cohort remains below capacity
+after all configured discovery attempts, or if invalid redirects increase sharply across a batch.
+
 ## Missed day
 
 A historical gap cannot be recreated as if it were observed on the missed date. After recovery,

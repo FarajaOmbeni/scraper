@@ -35,6 +35,7 @@ class CrawledResponse(BaseModel):
     """Internal response envelope retained even when product parsing fails."""
 
     source: str = "jumia_ke"
+    requested_url: HttpUrl | None = None
     response_url: HttpUrl
     fetched_at: datetime
     http_status: int = Field(ge=100, le=599)
@@ -56,6 +57,11 @@ class CrawledResponse(BaseModel):
             if self.parsed_listing.response_sha256 != content_hash:
                 raise ValueError("parsed listing content hash does not match response body")
         return self
+
+    @property
+    def target_url(self) -> str:
+        """Return the monitoring URL that initiated the fetch, including across redirects."""
+        return str(self.requested_url or self.response_url)
 
 
 class DiscoveryCandidate(BaseModel):
