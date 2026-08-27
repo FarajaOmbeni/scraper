@@ -1,0 +1,7 @@
+# Reviewed on 2026-08-28 against https://www.jumia.co.ke/robots.txt.
+# Only clean, unfiltered first-page category URLs are accepted by the crawler.
+https://www.jumia.co.ke/phones-tablets/
+https://www.jumia.co.ke/electronics/
+https://www.jumia.co.ke/health-beauty/
+https://www.jumia.co.ke/home-office/
+https://www.jumia.co.ke/category-fashion-by-jumia/

@@ -22,6 +22,7 @@ from jumia_scraper.runner import (
     ScheduledCrawlError,
     ScheduledCrawlResult,
     run_autonomous_crawl,
+    run_category_rank_crawl,
     run_scheduled_crawl,
 )
 from sqlalchemy import create_engine, select
@@ -142,6 +143,70 @@ def test_scheduled_runner_stops_when_seed_exceeds_daily_budget(
         run_scheduled_crawl(_settings(), seed_uri="seed.txt")
 
     assert raised.value.exit_code == 2
+    assert command_called is False
+
+
+def test_category_rank_runner_is_bounded_migrated_and_health_gated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed = tmp_path / "categories.txt"
+    seed.write_text("https://www.jumia.co.ke/phones-tablets/\n")
+    commands: list[list[str]] = []
+
+    def run_command(command: list[str]) -> int:
+        commands.append(command)
+        return 0
+
+    def healthy_report(
+        settings: CrawlerSettings,
+        started_at: datetime,
+        *,
+        run_type: str = "daily",
+    ) -> CrawlHealthReport:
+        del settings, started_at
+        assert run_type == "category_rank_daily"
+        report = _report(CrawlHealthStatus.HEALTHY)
+        report.run_type = run_type
+        return report
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+    monkeypatch.setattr(runner_module, "latest_health_report", healthy_report)
+    settings = _settings().model_copy(
+        update={"crawler_category_rank_enabled": True, "crawler_rank_max_categories": 1}
+    )
+
+    result = run_category_rank_crawl(settings, seed_file=seed)
+
+    assert result.status == "healthy"
+    assert result.target_count == 1
+    assert commands[0][-3:] == ["alembic", "upgrade", "head"]
+    assert commands[1][2:5] == ["scrapy", "crawl", "jumia_category_ranks"]
+
+
+def test_category_rank_runner_rejects_excess_seed_before_commands(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed = tmp_path / "categories.txt"
+    seed.write_text(
+        "https://www.jumia.co.ke/phones-tablets/\nhttps://www.jumia.co.ke/electronics/\n"
+    )
+    command_called = False
+
+    def run_command(_command: list[str]) -> int:
+        nonlocal command_called
+        command_called = True
+        return 0
+
+    monkeypatch.setattr(runner_module, "_run_command", run_command)
+    settings = _settings().model_copy(
+        update={"crawler_category_rank_enabled": True, "crawler_rank_max_categories": 1}
+    )
+
+    with pytest.raises(ScheduledCrawlError, match="CRAWLER_RANK_MAX_CATEGORIES=1"):
+        run_category_rank_crawl(settings, seed_file=seed)
+
     assert command_called is False
 
 

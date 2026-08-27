@@ -34,6 +34,8 @@ jobs:
       CRAWLER_DISCOVERY_MAX_SITEMAPS: "1"
       CRAWLER_DISCOVERY_MAX_URLS: "1000"
       CRAWLER_DISCOVERY_ATTEMPTS_PER_RUN: "2"
+      CRAWLER_CATEGORY_RANK_ENABLED: "true"
+      CRAWLER_RANK_MAX_CATEGORIES: "5"
       CRAWLER_ARTIFACT_BUCKET: ${{ secrets.R2_BUCKET }}
       CRAWLER_ARTIFACT_PREFIX: artifacts
       CRAWLER_OBJECT_STORE_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
@@ -58,6 +60,15 @@ jobs:
       - name: Discover and crawl the next due batch
         run: market-crawler run-autonomous
 
+      - name: Collect reviewed visible category positions
+        if: >-
+          success() &&
+          (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 0 * * *')
+        run: >-
+          market-crawler run-category-ranks
+          --seed-file config/jumia_category_rank_urls.txt
+          --skip-migrate
+
       - name: Generate daily data quality report
         if: always()
         continue-on-error: true
@@ -72,6 +83,7 @@ jobs:
             echo "Result: **${{ job.status }}**"
             echo "Per-run target budget: **80 URLs**"
             echo "Daily monitoring capacity: **240 products**"
+            echo "Category-position pages: **5 once daily (and manual dispatch)**"
           } >> "$GITHUB_STEP_SUMMARY"
 
   backup:

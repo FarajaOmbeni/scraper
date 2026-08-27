@@ -24,7 +24,13 @@ from jumia_scraper.pricing import (
     maximum_buying_cost,
     required_listing_price,
 )
-from jumia_scraper.runner import ScheduledCrawlError, run_autonomous_crawl, run_scheduled_crawl
+from jumia_scraper.rankings import load_reviewed_category_seed
+from jumia_scraper.runner import (
+    ScheduledCrawlError,
+    run_autonomous_crawl,
+    run_category_rank_crawl,
+    run_scheduled_crawl,
+)
 from jumia_scraper.seeds import load_reviewed_seed
 
 app = typer.Typer(no_args_is_help=True)
@@ -174,6 +180,18 @@ def validate_url_file(
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(json.dumps({"valid_urls": len(urls)}, indent=2))
+
+
+@app.command("validate-category-url-file")
+def validate_category_url_file(
+    url_file: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+) -> None:
+    """Validate reviewed, clean category URLs without making network requests."""
+    try:
+        urls = load_reviewed_category_seed(url_file)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(json.dumps({"valid_category_urls": len(urls)}, indent=2))
 
 
 @app.command("import-fee-rules")
@@ -360,6 +378,37 @@ def run_autonomous(
     settings = get_settings()
     try:
         result = run_autonomous_crawl(settings, migrate=migrate)
+    except (ScheduledCrawlError, RuntimeError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        exit_code = error.exit_code if isinstance(error, ScheduledCrawlError) else 2
+        raise typer.Exit(code=exit_code) from error
+    typer.echo(json.dumps(asdict(result), default=str, indent=2, sort_keys=True))
+
+
+@app.command("run-category-ranks")
+def run_category_ranks(
+    seed_file: Annotated[
+        Path,
+        typer.Option(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Reviewed clean first-page category URL file.",
+        ),
+    ] = Path("config/jumia_category_rank_urls.txt"),
+    migrate: Annotated[
+        bool,
+        typer.Option("--migrate/--skip-migrate", help="Apply pending Alembic migrations first."),
+    ] = True,
+) -> None:
+    """Collect permitted visible category positions and require a healthy run."""
+    settings = get_settings()
+    try:
+        result = run_category_rank_crawl(
+            settings,
+            seed_file=seed_file,
+            migrate=migrate,
+        )
     except (ScheduledCrawlError, RuntimeError, ValueError) as error:
         typer.echo(str(error), err=True)
         exit_code = error.exit_code if isinstance(error, ScheduledCrawlError) else 2

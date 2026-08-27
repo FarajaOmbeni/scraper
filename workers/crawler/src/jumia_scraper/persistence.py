@@ -11,6 +11,8 @@ from jumia_scraper.artifacts import StoredArtifact
 from jumia_scraper.models import (
     ArtifactRetentionClass,
     ArtifactRetentionReason,
+    CategoryRankObservation,
+    CategoryRankSnapshot,
     CrawlHealthReport,
     CrawlHealthStatus,
     CrawlRun,
@@ -19,7 +21,13 @@ from jumia_scraper.models import (
     ParserFailure,
     RawArtifact,
 )
-from jumia_scraper.schemas import CrawledResponse, ParsedListing, PersistenceResult
+from jumia_scraper.schemas import (
+    CrawledResponse,
+    ParsedCategoryRankPage,
+    ParsedListing,
+    PersistenceResult,
+    RankPersistenceResult,
+)
 
 
 def observation_key(
@@ -29,6 +37,16 @@ def observation_key(
     run_type: str,
 ) -> str:
     value = f"{source}\x1f{source_listing_id}\x1f{observation_date.isoformat()}\x1f{run_type}"
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def category_rank_observation_key(
+    source: str,
+    category_key: str,
+    observation_date: date,
+    run_type: str,
+) -> str:
+    value = f"{source}\x1f{category_key}\x1f{observation_date.isoformat()}\x1f{run_type}"
     return hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -121,6 +139,82 @@ def persist_observation(
     return PersistenceResult(
         listing_id=listing.id,
         observation_id=observation_id,
+        inserted=True,
+    )
+
+
+def persist_category_rank_page(
+    session: Session,
+    parsed: ParsedCategoryRankPage,
+    crawl_run: CrawlRun,
+    *,
+    planned_observation_date: date | None = None,
+) -> RankPersistenceResult:
+    """Append a daily category snapshot and link cards to known product records when possible."""
+    window = planned_observation_date or parsed.observed_at.date()
+    key = category_rank_observation_key(
+        parsed.source,
+        parsed.category_key,
+        window,
+        crawl_run.run_type,
+    )
+    existing = session.scalar(
+        select(CategoryRankSnapshot).where(
+            CategoryRankSnapshot.observation_key == key,
+            CategoryRankSnapshot.observation_date == window,
+        )
+    )
+    if existing is not None:
+        return RankPersistenceResult(
+            snapshot_id=existing.id,
+            observation_count=existing.item_count,
+            inserted=False,
+        )
+
+    listing_ids = {item.source_listing_id for item in parsed.items}
+    known_listings = session.scalars(
+        select(MarketplaceListing).where(
+            MarketplaceListing.source == parsed.source,
+            MarketplaceListing.source_listing_id.in_(listing_ids),
+        )
+    ).all()
+    known_by_source_id = {listing.source_listing_id: listing.id for listing in known_listings}
+
+    snapshot = CategoryRankSnapshot(
+        observation_date=window,
+        observation_key=key,
+        crawl_run_id=crawl_run.id,
+        source=parsed.source,
+        category_key=parsed.category_key,
+        category_name=parsed.category_name,
+        category_url=str(parsed.category_url),
+        page_number=parsed.page_number,
+        rank_type=parsed.rank_type,
+        observed_at=parsed.observed_at,
+        item_count=len(parsed.items),
+        response_sha256=parsed.response_sha256,
+        parser_version=parsed.parser_version,
+    )
+    session.add(snapshot)
+    session.flush()
+    session.add_all(
+        [
+            CategoryRankObservation(
+                snapshot_id=snapshot.id,
+                listing_id=known_by_source_id.get(item.source_listing_id),
+                source=parsed.source,
+                source_listing_id=item.source_listing_id,
+                canonical_url=str(item.canonical_url),
+                position_on_page=item.position_on_page,
+                tracking_position=item.tracking_position,
+            )
+            for item in parsed.items
+        ]
+    )
+    session.flush()
+    return RankPersistenceResult(
+        snapshot_id=snapshot.id,
+        observation_count=len(parsed.items),
         inserted=True,
     )
 

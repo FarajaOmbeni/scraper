@@ -135,6 +135,14 @@ source document hash and operator identity. The CSV contract and commands are do
 required listing price and maximum landed buying cost while exposing return and cancellation
 allowances explicitly.
 
+## Visible category positions
+
+DATA-001 collects the main-grid order from five reviewed, clean Jumia Kenya category page-1 URLs
+once daily. It stores immutable snapshots separately from product observations, links cards to
+known listings when possible and fails closed on ambiguous page metadata. This signal is a visible
+category position, not a Jumia sales or organic rank. The route policy, schema semantics, safety
+gates and commands are documented in [`docs/CATEGORY_RANKS.md`](docs/CATEGORY_RANKS.md).
+
 ## Jumia Vendor API connection spike
 
 The operator CLI can exchange an internal Self Authorization refresh token and make one read-only
@@ -176,7 +184,8 @@ The default hosted path is deliberately scale-to-zero:
 
 The workflow is committed at [`.github/workflows/daily-crawl.yml`](.github/workflows/daily-crawl.yml).
 It applies migrations, autonomously discovers targets, enforces an 80-URL per-run budget, runs the
-health-gated crawl and creates one compressed database backup per day. Setup and secret names are documented in
+health-gated crawl, records reviewed category positions once daily and creates one compressed
+database backup per day. Setup and secret names are documented in
 [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md).
 
 This path is intended to cost zero while it remains inside provider free allowances. Free services

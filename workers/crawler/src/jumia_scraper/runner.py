@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from jumia_scraper.config import CrawlerSettings
 from jumia_scraper.db import build_engine
 from jumia_scraper.models import CrawlHealthReport, CrawlHealthStatus
+from jumia_scraper.rankings import load_reviewed_category_seed
 from jumia_scraper.seeds import load_reviewed_seed, materialize_reviewed_seed
 
 
@@ -107,7 +108,10 @@ def _fill_monitoring_deficit(
 
 
 def latest_health_report(
-    settings: CrawlerSettings, started_at: datetime
+    settings: CrawlerSettings,
+    started_at: datetime,
+    *,
+    run_type: str = "daily",
 ) -> CrawlHealthReport | None:
     engine = build_engine(settings.resolved_database_url)
     try:
@@ -116,7 +120,7 @@ def latest_health_report(
                 select(CrawlHealthReport)
                 .where(
                     CrawlHealthReport.source == "jumia_ke",
-                    CrawlHealthReport.run_type == "daily",
+                    CrawlHealthReport.run_type == run_type,
                     CrawlHealthReport.created_at >= started_at,
                 )
                 .order_by(CrawlHealthReport.created_at.desc())
@@ -193,6 +197,75 @@ def run_scheduled_crawl(
         run_id=str(report.crawl_run_id),
         status=report.status.value,
         target_count=target_count,
+        created_at=report.created_at,
+    )
+
+
+def run_category_rank_crawl(
+    settings: CrawlerSettings,
+    *,
+    seed_file: Path,
+    migrate: bool = True,
+) -> ScheduledCrawlResult:
+    """Collect one daily visible-position snapshot from each reviewed category page."""
+    settings.assert_category_rank_fetch_allowed()
+    try:
+        target_urls = load_reviewed_category_seed(seed_file)
+    except (OSError, ValueError) as error:
+        raise ScheduledCrawlError(
+            f"category seed validation failed: {error}", exit_code=2
+        ) from error
+    if len(target_urls) > settings.crawler_rank_max_categories:
+        raise ScheduledCrawlError(
+            f"category seed contains {len(target_urls)} URLs, exceeding "
+            f"CRAWLER_RANK_MAX_CATEGORIES={settings.crawler_rank_max_categories}",
+            exit_code=2,
+        )
+
+    if migrate:
+        migration_exit = _run_command([sys.executable, "-m", "alembic", "upgrade", "head"])
+        if migration_exit:
+            raise ScheduledCrawlError(
+                f"database migration failed with exit code {migration_exit}", exit_code=2
+            )
+
+    started_at = datetime.now(UTC)
+    crawl_exit = _run_command(
+        [
+            sys.executable,
+            "-m",
+            "scrapy",
+            "crawl",
+            "jumia_category_ranks",
+            "-a",
+            f"url_file={seed_file.expanduser().resolve()}",
+        ]
+    )
+    if crawl_exit:
+        raise ScheduledCrawlError(
+            f"category-position crawler failed with exit code {crawl_exit}", exit_code=2
+        )
+
+    report = latest_health_report(
+        settings,
+        started_at,
+        run_type="category_rank_daily",
+    )
+    if report is None:
+        raise ScheduledCrawlError(
+            "category-position crawler completed without a persisted health report",
+            exit_code=3,
+        )
+    if report.status != CrawlHealthStatus.HEALTHY:
+        raise ScheduledCrawlError(
+            "CATEGORY_RANK_CRAWL_UNHEALTHY "
+            f"run_id={report.crawl_run_id} status={report.status.value}",
+            exit_code=3,
+        )
+    return ScheduledCrawlResult(
+        run_id=str(report.crawl_run_id),
+        status=report.status.value,
+        target_count=len(target_urls),
         created_at=report.created_at,
     )
 

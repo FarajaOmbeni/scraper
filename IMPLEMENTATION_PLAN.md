@@ -15,6 +15,8 @@ Current collector status:
   every 30 days by default and can be reset manually without deleting observations.
 - Versioned daily data-quality reports track planned/cohort coverage, categories, field null rates,
   duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
+- A separate fail-closed collector records append-only visible first-page positions for five
+  reviewed category families once daily. The metric is explicitly not presented as sales rank.
 - The current Jumia OAuth contract is verified from Vendor Center documentation, and the
   secret-safe Self Authorization diagnostic has successfully authenticated the founder's Kenyan
   shop and confirmed its active `jumia-ke` business client.
@@ -290,7 +292,9 @@ Work:
 - [ ] Add beauty.
 - [ ] Add home and kitchen.
 - [ ] Add fashion with its category/variant-specific parser tests.
-- [ ] Add category-rank collection only on permitted pages.
+- [x] Add category-rank collection only on permitted pages. DATA-001 accepts only reviewed clean
+  first-page category URLs, validates main-grid identity/position metadata, stores immutable daily
+  snapshots and runs once daily behind a separate safety gate.
 - [x] Create daily coverage, null-rate and duplicate-rate reports; distribution-change baselines
   follow after enough daily history exists.
 - [ ] Detect price/review decreases and distinguish corrections, merged listings and parser errors.
@@ -652,7 +656,9 @@ Required runbooks:
 8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
 9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented; secrets and first manual cloud run remain.**
 10. `SCR-010` — Seven-day reliability run and operational review.
-11. `DATA-001` — Rank observation model and permitted category-rank parser.
+11. `DATA-001` — Rank observation model and permitted category-rank parser. **Implemented as
+    immutable visible-category-position snapshots with strict route/grid validation and a
+    health-gated once-daily hosted run.**
 12. `DATA-002` — Initial rolling price/review/rank features.
 13. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
     effective-dated rules and a validation-first operator CLI.**

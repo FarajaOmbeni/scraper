@@ -113,6 +113,9 @@ class CrawlRun(Base):
     error_summary: Mapped[str | None] = mapped_column(Text)
 
     observations: Mapped[list[ListingObservation]] = relationship(back_populates="crawl_run")
+    category_rank_snapshots: Mapped[list[CategoryRankSnapshot]] = relationship(
+        back_populates="crawl_run"
+    )
     raw_artifacts: Mapped[list[RawArtifact]] = relationship(back_populates="crawl_run")
     health_report: Mapped[CrawlHealthReport | None] = relationship(
         back_populates="crawl_run",
@@ -138,6 +141,9 @@ class MarketplaceListing(Base):
     )
 
     observations: Mapped[list[ListingObservation]] = relationship(back_populates="listing")
+    category_rank_observations: Mapped[list[CategoryRankObservation]] = relationship(
+        back_populates="listing"
+    )
 
 
 class ListingObservation(Base):
@@ -183,6 +189,103 @@ class ListingObservation(Base):
 
     listing: Mapped[MarketplaceListing] = relationship(back_populates="observations")
     crawl_run: Mapped[CrawlRun] = relationship(back_populates="observations")
+
+
+class CategoryRankSnapshot(Base):
+    """One immutable observation of a clean category page's visible product order."""
+
+    __tablename__ = "category_rank_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "observation_key",
+            "observation_date",
+            name="uq_category_rank_snapshot_window",
+        ),
+        CheckConstraint("page_number = 1", name="ck_category_rank_first_page_only"),
+        CheckConstraint(
+            "item_count BETWEEN 1 AND 100",
+            name="ck_category_rank_item_count",
+        ),
+        Index(
+            "ix_category_rank_source_category_time",
+            "source",
+            "category_key",
+            "observed_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    observation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    observation_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    crawl_run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("crawl_runs.id"), nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_url: Mapped[str] = mapped_column(Text, nullable=False)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    rank_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    parser_version: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    crawl_run: Mapped[CrawlRun] = relationship(back_populates="category_rank_snapshots")
+    observations: Mapped[list[CategoryRankObservation]] = relationship(
+        back_populates="snapshot",
+        cascade="all, delete-orphan",
+    )
+
+
+class CategoryRankObservation(Base):
+    """A product's immutable visible position within one category snapshot."""
+
+    __tablename__ = "category_rank_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_id",
+            "source_listing_id",
+            name="uq_category_rank_snapshot_listing",
+        ),
+        UniqueConstraint(
+            "snapshot_id",
+            "position_on_page",
+            name="uq_category_rank_snapshot_position",
+        ),
+        CheckConstraint(
+            "position_on_page BETWEEN 1 AND 100",
+            name="ck_category_rank_position",
+        ),
+        CheckConstraint(
+            "tracking_position = position_on_page",
+            name="ck_category_rank_tracking_position",
+        ),
+        Index(
+            "ix_category_rank_listing_time",
+            "source",
+            "source_listing_id",
+            "snapshot_id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("category_rank_snapshots.id"), nullable=False
+    )
+    listing_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("marketplace_listings.id")
+    )
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_listing_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_url: Mapped[str] = mapped_column(Text, nullable=False)
+    position_on_page: Mapped[int] = mapped_column(Integer, nullable=False)
+    tracking_position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    snapshot: Mapped[CategoryRankSnapshot] = relationship(back_populates="observations")
+    listing: Mapped[MarketplaceListing | None] = relationship(
+        back_populates="category_rank_observations"
+    )
 
 
 class RawArtifact(Base):
@@ -477,6 +580,16 @@ class ImmutableObservationError(RuntimeError):
 def prevent_observation_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "listing observations are append-only; write a correction observation instead"
+    )
+
+
+@event.listens_for(CategoryRankSnapshot, "before_update")
+@event.listens_for(CategoryRankSnapshot, "before_delete")
+@event.listens_for(CategoryRankObservation, "before_update")
+@event.listens_for(CategoryRankObservation, "before_delete")
+def prevent_category_rank_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "category rank observations are append-only; collect a new snapshot instead"
     )
 
 

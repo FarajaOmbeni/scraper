@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
@@ -73,4 +73,46 @@ class DiscoveryCandidate(BaseModel):
 class PersistenceResult(BaseModel):
     listing_id: UUID
     observation_id: UUID
+    inserted: bool
+
+
+class ParsedCategoryRankItem(BaseModel):
+    source_listing_id: str = Field(min_length=1, max_length=255)
+    canonical_url: HttpUrl
+    position_on_page: int = Field(ge=1, le=100)
+    tracking_position: int = Field(ge=1, le=100)
+
+
+class ParsedCategoryRankPage(BaseModel):
+    source: Literal["jumia_ke"] = "jumia_ke"
+    category_key: str = Field(min_length=1, max_length=255)
+    category_name: str = Field(min_length=1, max_length=255)
+    category_url: HttpUrl
+    page_number: Literal[1] = 1
+    observed_at: datetime
+    response_sha256: str = Field(min_length=64, max_length=64)
+    parser_version: str
+    rank_type: Literal["visible_category_position"] = "visible_category_position"
+    items: list[ParsedCategoryRankItem] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_rank_items(self) -> ParsedCategoryRankPage:
+        positions = [item.position_on_page for item in self.items]
+        expected = list(range(1, len(self.items) + 1))
+        if positions != expected:
+            raise ValueError("category positions must be unique and contiguous from one")
+        if any(item.tracking_position != item.position_on_page for item in self.items):
+            raise ValueError("tracking position must match visible DOM position")
+        listing_ids = [item.source_listing_id for item in self.items]
+        if len(listing_ids) != len(set(listing_ids)):
+            raise ValueError("category rank page contains duplicate listing IDs")
+        urls = [str(item.canonical_url) for item in self.items]
+        if len(urls) != len(set(urls)):
+            raise ValueError("category rank page contains duplicate product URLs")
+        return self
+
+
+class RankPersistenceResult(BaseModel):
+    snapshot_id: UUID
+    observation_count: int = Field(ge=0)
     inserted: bool

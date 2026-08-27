@@ -41,6 +41,8 @@ class CrawlerSettings(BaseSettings):
     crawler_discovery_attempts_per_run: int = Field(default=2, ge=1, le=5)
     crawler_discovery_max_sitemaps: int = Field(default=1, ge=1, le=5)
     crawler_discovery_max_urls: int = Field(default=100, ge=1, le=1_000)
+    crawler_category_rank_enabled: bool = False
+    crawler_rank_max_categories: int = Field(default=5, ge=1, le=20)
     crawler_sitemap_max_decompressed_bytes: int = Field(
         default=15_000_000, ge=1_000_000, le=50_000_000
     )
@@ -126,6 +128,14 @@ class CrawlerSettings(BaseSettings):
                 "CRAWLER_LIVE_FETCH_ENABLED=true before crawling."
             )
         self.validated_user_agent()
+
+    def assert_category_rank_fetch_allowed(self) -> None:
+        self.assert_live_fetch_allowed()
+        if not self.crawler_category_rank_enabled:
+            raise RuntimeError(
+                "Category-position fetching is disabled. Recheck the current robots policy and "
+                "set CRAWLER_CATEGORY_RANK_ENABLED=true before collecting category positions."
+            )
 
     def resolved_jumia_refresh_token(self) -> str:
         """Prefer the locally persisted rotated token, then fall back to the environment."""

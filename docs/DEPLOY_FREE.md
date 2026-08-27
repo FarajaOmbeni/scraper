@@ -13,6 +13,7 @@ stack merely to start collecting data.
 Keep the initial collector within all of these boundaries:
 
 - three sequential runs per day, each claiming at most 80 different due products;
+- five reviewed category page-1 requests once daily (and on an intentional manual dispatch);
 - a 240-product active cohort: 192 long-lived core targets and 48 rotating exploration targets;
 - one crawler job at a time, at 10 requests per minute;
 - less than 1,500 GitHub Actions minutes per month, preserving headroom below the private-repository
@@ -67,6 +68,8 @@ sitemap, stores the monitoring cohort in PostgreSQL and advances its durable sha
 2. Open **Actions → Autonomous marketplace crawl → Run workflow**.
 3. Confirm both `crawl` and `backup` finish successfully.
 4. In Supabase, confirm that the migration tables, crawl run, observations and health report exist.
+   Also confirm one `category_rank_snapshots` row per reviewed category and its child
+   `category_rank_observations` after the manual dispatch.
 5. In R2, confirm that `artifacts/` and `backups/` contain new compressed objects.
 6. Run `market-crawler show-monitoring` against the hosted database and confirm the active core,
    exploration and remaining-due counts.
@@ -81,6 +84,10 @@ The committed cron runs at 00:17, 08:17 and 16:17 UTC: 03:17, 11:17 and 19:17 in
 can be delayed or dropped. Each run claims a different 80-target batch. Only the 03:17 run creates
 a database backup. GitHub schedules may still begin late during busy periods; health is measured
 by daily cohort coverage rather than an exact start minute.
+
+The first schedule and manual dispatches also run the separately gated category-position collector
+for the five committed reviewed categories. The later two schedules do not repeat it. See
+[`CATEGORY_RANKS.md`](CATEGORY_RANKS.md) before changing its seed or route boundary.
 
 ## 6. Cohort rotation and reset
 

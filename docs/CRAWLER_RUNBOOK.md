@@ -40,6 +40,10 @@ On the near-free tier, disable the workflow schedule in GitHub. On the later AWS
 `schedule_enabled = false` and apply the Terraform change. Never loosen the health thresholds just
 to make an unexplained failure green.
 
+For a `category_rank_daily` failure, check the current Jumia robots policy before inspecting the
+main category grid. Do not replace the seed with search, sorted, seller, catalog or top-seller URLs.
+The metric is allowed to have a historical gap; never backdate a missing category snapshot.
+
 ## Monitoring-cohort reset
 
 Inspect `market-crawler show-monitoring` first. Preview a reset with
