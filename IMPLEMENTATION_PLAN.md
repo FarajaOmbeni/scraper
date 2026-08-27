@@ -155,7 +155,9 @@ The immediate goal is a narrow vertical slice, not broad marketplace coverage.
 - [ ] Add field-completeness metrics and an alert for a sharp drop.
 - [x] Schedule three conservative, disjoint daily batches.
 - [x] Produce a coverage report.
-- [ ] Inspect at least 20 stored observations manually.
+- [x] Inspect at least 20 stored observations manually. The first audit confirmed that the dominant
+  rating/review null case was Jumia's explicit `No ratings available` product summary; parser v2
+  records that observed state as zero while retaining genuinely absent values as `null`.
 
 Definition of done for the first scrape:
 

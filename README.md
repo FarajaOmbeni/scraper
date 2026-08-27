@@ -129,6 +129,10 @@ Generate or inspect reports from a configured environment with:
 
 - Every fetched product response is gzip-compressed under `CRAWLER_ARTIFACT_ROOT` using a
   content-addressed key; URLs and product names are not used as path components.
+- Product rating and review count prefer Product JSON-LD. When Jumia omits that aggregate, the
+  parser accepts only an explicit product summary labelled `verified rating(s)` or
+  `No ratings available`; the latter is recorded as an observed zero rather than missing data.
+  Individual review-card stars are never used as the product aggregate.
 - `raw_artifacts` records the URL/content hashes, HTTP metadata, parser version, sizes and retention
   reason. Request headers and crawler contact details are never stored in artifact metadata.
 - Successful observations link directly to their raw artifact.

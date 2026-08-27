@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import cast
@@ -12,8 +13,12 @@ from selectolax.parser import HTMLParser
 
 from jumia_scraper.schemas import ParsedListing
 
-PARSER_VERSION = "jumia-jsonld-v1"
+PARSER_VERSION = "jumia-jsonld-visible-v2"
 JsonObject = dict[str, object]
+
+VISIBLE_RATING_PATTERN = re.compile(r"^([0-5](?:\.\d+)?)\s+out of 5$", re.IGNORECASE)
+VERIFIED_RATINGS_PATTERN = re.compile(r"\b([\d,]+)\s+verified ratings?\b", re.IGNORECASE)
+NO_RATINGS_PATTERN = re.compile(r"\bno ratings available\b", re.IGNORECASE)
 
 
 class ProductParseError(ValueError):
@@ -139,6 +144,29 @@ def _optional_int(value: object) -> int | None:
         return None
 
 
+def _first_present(*values: object) -> object | None:
+    return next((value for value in values if value is not None), None)
+
+
+def _visible_rating_summary(tree: HTMLParser) -> tuple[Decimal | None, int | None]:
+    """Read only an explicit product-level rating summary, never individual review cards."""
+    for node in tree.css(".stars"):
+        classes = set((node.attributes.get("class") or "").split())
+        if "_al" not in classes or "-mvm" in classes:
+            continue
+        rating_match = VISIBLE_RATING_PATTERN.fullmatch(node.text(strip=True))
+        parent = node.parent
+        if rating_match is None or parent is None:
+            continue
+        parent_text = " ".join(parent.text(separator=" ", strip=True).split())
+        count_match = VERIFIED_RATINGS_PATTERN.search(parent_text)
+        if count_match is not None:
+            return Decimal(rating_match.group(1)), _optional_int(count_match.group(1))
+        if NO_RATINGS_PATTERN.search(parent_text) is not None:
+            return Decimal("0"), 0
+    return None, None
+
+
 def parse_jumia_product(
     html: str | bytes,
     response_url: str,
@@ -177,6 +205,15 @@ def parse_jumia_product(
 
     rating_value = product.get("aggregateRating")
     rating: JsonObject = cast(JsonObject, rating_value) if isinstance(rating_value, dict) else {}
+    json_ld_rating = _optional_decimal(rating.get("ratingValue"))
+    json_ld_review_count = _optional_int(
+        _first_present(rating.get("reviewCount"), rating.get("ratingCount"))
+    )
+    visible_rating, visible_review_count = _visible_rating_summary(tree)
+    resolved_rating = json_ld_rating if json_ld_rating is not None else visible_rating
+    resolved_review_count = (
+        json_ld_review_count if json_ld_review_count is not None else visible_review_count
+    )
     inventory_value = offers.get("inventoryLevel")
     inventory: JsonObject = (
         cast(JsonObject, inventory_value) if isinstance(inventory_value, dict) else {}
@@ -184,8 +221,8 @@ def parse_jumia_product(
 
     optional_signals: list[object] = [
         product.get("brand"),
-        rating.get("ratingValue"),
-        rating.get("reviewCount") or rating.get("ratingCount"),
+        resolved_rating,
+        resolved_review_count,
         offers.get("availability"),
     ]
     confidence = Decimal("0.75") + Decimal("0.25") * (
@@ -203,12 +240,30 @@ def parse_jumia_product(
         price_minor=_to_minor_units(price, currency),
         previous_price_minor=None,
         discount_percent=None,
-        rating=_optional_decimal(rating.get("ratingValue")),
-        review_count=_optional_int(rating.get("reviewCount") or rating.get("ratingCount")),
+        rating=resolved_rating,
+        review_count=resolved_review_count,
         stock_status=_availability(offers.get("availability")),
         exposed_stock_quantity=_optional_int(inventory.get("value")),
         response_sha256=hashlib.sha256(content).hexdigest(),
         parser_version=PARSER_VERSION,
         extraction_confidence=confidence.quantize(Decimal("0.001")),
-        source_payload={"structured_data": product},
+        source_payload={
+            "structured_data": product,
+            "extraction_sources": {
+                "rating": (
+                    "json_ld"
+                    if json_ld_rating is not None
+                    else "visible_summary"
+                    if visible_rating is not None
+                    else None
+                ),
+                "review_count": (
+                    "json_ld"
+                    if json_ld_review_count is not None
+                    else "visible_summary"
+                    if visible_review_count is not None
+                    else None
+                ),
+            },
+        },
     )
