@@ -82,6 +82,18 @@ class MonitoringTargetStatus(StrEnum):
     RETIRED = "retired"
 
 
+class FeeChargeType(StrEnum):
+    COMMISSION = "commission"
+    SHIPPING_CONTRIBUTION = "shipping_contribution"
+    ORDER_PROCESSING = "order_processing"
+    PACKAGING = "packaging"
+
+
+class FeeCalculationType(StrEnum):
+    PERCENTAGE = "percentage"
+    FIXED = "fixed"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -362,6 +374,100 @@ class MonitoringTarget(Base):
     retirement_reason: Mapped[str | None] = mapped_column(String(64))
 
 
+class FeeImportBatch(Base):
+    __tablename__ = "fee_import_batches"
+    __table_args__ = (
+        UniqueConstraint(
+            "marketplace",
+            "country_code",
+            "source_sha256",
+            name="uq_fee_import_source_document",
+        ),
+        Index("ix_fee_import_market_time", "marketplace", "country_code", "imported_at"),
+        CheckConstraint("row_count > 0", name="ck_fee_import_nonempty"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    marketplace: Mapped[str] = mapped_column(String(32), nullable=False)
+    country_code: Mapped[str] = mapped_column(String(2), nullable=False)
+    source_reference: Mapped[str] = mapped_column(Text, nullable=False)
+    source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    imported_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    rules: Mapped[list[FeeRule]] = relationship(back_populates="import_batch")
+
+
+class FeeRule(Base):
+    __tablename__ = "fee_rules"
+    __table_args__ = (
+        UniqueConstraint(
+            "import_batch_id",
+            "category_key",
+            "charge_type",
+            "minimum_price_minor",
+            "effective_from",
+            name="uq_fee_rule_batch_scope",
+        ),
+        Index(
+            "ix_fee_rule_effective_lookup",
+            "marketplace",
+            "country_code",
+            "category_key",
+            "charge_type",
+            "effective_from",
+            "effective_to",
+        ),
+        CheckConstraint("minimum_price_minor >= 0", name="ck_fee_rule_minimum_price"),
+        CheckConstraint(
+            "maximum_price_minor IS NULL OR maximum_price_minor > minimum_price_minor",
+            name="ck_fee_rule_price_range",
+        ),
+        CheckConstraint(
+            "effective_to IS NULL OR effective_to > effective_from",
+            name="ck_fee_rule_effective_range",
+        ),
+        CheckConstraint(
+            "(calculation_type = 'PERCENTAGE' AND rate_bps IS NOT NULL "
+            "AND rate_bps BETWEEN 0 AND 10000 AND amount_minor IS NULL AND currency IS NULL) "
+            "OR (calculation_type = 'FIXED' AND rate_bps IS NULL "
+            "AND amount_minor IS NOT NULL AND amount_minor >= 0 AND currency IS NOT NULL)",
+            name="ck_fee_rule_calculation_value",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    import_batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("fee_import_batches.id"), nullable=False
+    )
+    marketplace: Mapped[str] = mapped_column(String(32), nullable=False)
+    country_code: Mapped[str] = mapped_column(String(2), nullable=False)
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    charge_type: Mapped[FeeChargeType] = mapped_column(
+        Enum(FeeChargeType, native_enum=False), nullable=False
+    )
+    calculation_type: Mapped[FeeCalculationType] = mapped_column(
+        Enum(FeeCalculationType, native_enum=False), nullable=False
+    )
+    rate_bps: Mapped[int | None] = mapped_column(Integer)
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    minimum_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    maximum_price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    import_batch: Mapped[FeeImportBatch] = relationship(back_populates="rules")
+
+
 class ImmutableObservationError(RuntimeError):
     pass
 
@@ -396,3 +502,11 @@ def prevent_data_quality_report_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "data quality reports are append-only; generate a new report instead"
     )
+
+
+@event.listens_for(FeeImportBatch, "before_update")
+@event.listens_for(FeeImportBatch, "before_delete")
+@event.listens_for(FeeRule, "before_update")
+@event.listens_for(FeeRule, "before_delete")
+def prevent_fee_schedule_mutation(*_: object) -> None:
+    raise ImmutableObservationError("fee schedules are immutable; import a new effective version")

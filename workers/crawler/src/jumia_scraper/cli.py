@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine
+from jumia_scraper.fees import FeeImportMetadata, import_fee_rules, load_fee_rule_csv
 from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
 from jumia_scraper.parser import parse_jumia_product
 from jumia_scraper.runner import ScheduledCrawlError, run_autonomous_crawl, run_scheduled_crawl
@@ -121,6 +122,51 @@ def validate_url_file(
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(json.dumps({"valid_urls": len(urls)}, indent=2))
+
+
+@app.command("import-fee-rules")
+def import_fee_rule_file(
+    fee_file: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    source_reference: Annotated[
+        str,
+        typer.Option(help="Published fee document URL or durable internal source reference."),
+    ] = "",
+    imported_by: Annotated[
+        str,
+        typer.Option(help="Admin email or operator identifier recorded with the import."),
+    ] = "",
+    marketplace: Annotated[str, typer.Option(help="Marketplace identifier.")] = "jumia_ke",
+    country_code: Annotated[str, typer.Option(help="Two-letter ISO country code.")] = "KE",
+    apply: Annotated[
+        bool,
+        typer.Option("--apply/--dry-run", help="Persist an atomic import; defaults to validation."),
+    ] = False,
+) -> None:
+    """Validate or atomically import an immutable, effective-dated fee schedule."""
+    try:
+        metadata = FeeImportMetadata(
+            marketplace=marketplace,
+            country_code=country_code,
+            source_reference=source_reference,
+            imported_by=imported_by,
+        )
+        loaded = load_fee_rule_csv(fee_file)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            try:
+                result = import_fee_rules(session, loaded, metadata, apply=apply)
+                if apply:
+                    session.commit()
+            except ValueError as error:
+                session.rollback()
+                raise typer.BadParameter(str(error)) from error
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
 
 
 @app.command("run-scheduled")

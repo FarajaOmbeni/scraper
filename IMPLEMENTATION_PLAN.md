@@ -321,8 +321,10 @@ Founder/product work:
 
 Engineering work:
 
-- [ ] Model fee rules with country, category, charge type and effective-date versioning.
-- [ ] Build an admin-only import and validation path for published fee tables.
+- [x] Model immutable fee rules with country, category, charge type, price tier and effective-date
+  versioning.
+- [x] Build a validation-first, admin-only atomic import path for published fee tables with source
+  provenance and idempotent document hashing.
 - [ ] Implement `price -> realised margin` and `target margin -> required price` calculations.
 - [ ] Add the pre-sourcing calculation: market price -> maximum allowable landed buying cost.
 - [ ] Include return/cancellation allowance as an explicit scenario, not a hidden constant.
@@ -640,7 +642,8 @@ Required runbooks:
 10. `SCR-010` — Seven-day reliability run and operational review.
 11. `DATA-001` — Rank observation model and permitted category-rank parser.
 12. `DATA-002` — Initial rolling price/review/rank features.
-13. `FEE-001` — Versioned fee rule schema and import validator.
+13. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
+    effective-dated rules and a validation-first operator CLI.**
 14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests.
 15. `API-001` — Real Jumia Kenya authentication spike.
 16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.

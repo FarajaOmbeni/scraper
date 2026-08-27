@@ -125,6 +125,14 @@ Generate or inspect reports from a configured environment with:
   duplicate.
 - A later observation window creates a new history row; it never overwrites the earlier one.
 
+## Versioned fee schedules
+
+Published marketplace fees are loaded through a validation-first operator CLI into immutable,
+effective-dated import batches. Percentage rates use integer basis points and fixed charges use
+integer minor units. The database rejects ambiguous overlapping rules, and every import retains its
+source document hash and operator identity. The CSV contract and commands are documented in
+[`docs/FEE_RULES.md`](docs/FEE_RULES.md).
+
 ## Raw-response evidence
 
 - Every fetched product response is gzip-compressed under `CRAWLER_ARTIFACT_ROOT` using a
