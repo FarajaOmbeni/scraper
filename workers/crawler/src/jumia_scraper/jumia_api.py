@@ -145,7 +145,11 @@ class JumiaApiClient:
             timeout_seconds=self._timeout_seconds,
         )
         payload = self._decode_response(response, operation="shop request")
-        shops_value = payload.get("shops")
+        shops_value: object
+        if isinstance(payload, dict):
+            shops_value = cast(dict[str, object], payload).get("shops")
+        else:
+            shops_value = payload
         if not isinstance(shops_value, list):
             raise JumiaApiError("Jumia shop response did not contain a shops list")
         shops = cast(list[object], shops_value)
@@ -211,21 +215,24 @@ class JumiaApiClient:
             timeout_seconds=self._timeout_seconds,
         )
         payload = self._decode_response(response, operation="token request")
-        access_token = payload.get("access_token")
+        if not isinstance(payload, dict):
+            raise JumiaApiError("Jumia token response did not contain a JSON object")
+        token_payload = cast(dict[str, object], payload)
+        access_token = token_payload.get("access_token")
         if not isinstance(access_token, str) or not access_token.strip():
             raise JumiaApiError("Jumia token response did not contain an access token")
 
-        token_type = payload.get("token_type")
+        token_type = token_payload.get("token_type")
         if isinstance(token_type, str) and token_type.lower() != "bearer":
             raise JumiaApiError("Jumia token response used an unsupported token type")
 
-        refresh_token_value = payload.get("refresh_token")
+        refresh_token_value = token_payload.get("refresh_token")
         refresh_token = (
             refresh_token_value.strip()
             if isinstance(refresh_token_value, str) and refresh_token_value.strip()
             else None
         )
-        expires_value = payload.get("expires_in")
+        expires_value = token_payload.get("expires_in")
         expires_in = expires_value if isinstance(expires_value, int) and expires_value > 0 else None
         return AccessToken(
             value=access_token.strip(),
@@ -234,7 +241,7 @@ class JumiaApiClient:
         )
 
     @staticmethod
-    def _decode_response(response: HttpResponse, *, operation: str) -> dict[str, object]:
+    def _decode_response(response: HttpResponse, *, operation: str) -> object:
         try:
             decoded_value: object = json.loads(response.body)
         except (json.JSONDecodeError, UnicodeDecodeError) as error:
@@ -242,10 +249,10 @@ class JumiaApiClient:
                 raise JumiaApiError(f"Jumia {operation} returned invalid JSON") from error
             raise JumiaApiError(f"Jumia {operation} failed with HTTP {response.status}") from error
 
-        if not isinstance(decoded_value, dict):
-            raise JumiaApiError(f"Jumia {operation} returned an invalid JSON object")
-        decoded = cast(dict[str, object], decoded_value)
         if not 200 <= response.status < 300:
+            decoded = (
+                cast(dict[str, object], decoded_value) if isinstance(decoded_value, dict) else {}
+            )
             error_code = decoded.get("error")
             safe_code = (
                 error_code
@@ -258,4 +265,4 @@ class JumiaApiClient:
             raise JumiaApiError(
                 f"Jumia {operation} failed with HTTP {response.status} ({safe_code})"
             )
-        return decoded
+        return decoded_value

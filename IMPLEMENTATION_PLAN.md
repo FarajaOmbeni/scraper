@@ -15,8 +15,9 @@ Current collector status:
   every 30 days by default and can be reset manually without deleting observations.
 - Versioned daily data-quality reports track planned/cohort coverage, categories, field null rates,
   duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
-- The current Jumia OAuth contract is verified from Vendor Center documentation, and a secret-safe
-  Self Authorization diagnostic is implemented for the founder's read-only Kenyan shop check.
+- The current Jumia OAuth contract is verified from Vendor Center documentation, and the
+  secret-safe Self Authorization diagnostic has successfully authenticated the founder's Kenyan
+  shop and confirmed its active `jumia-ke` business client.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
@@ -314,7 +315,7 @@ Objectives:
 Founder/product work:
 
 - [ ] Complete Kenyan seller onboarding and KYC.
-- [ ] Obtain developer/OAuth access and validate a read-only shop request.
+- [x] Obtain developer/OAuth access and validate a read-only shop request.
 - [ ] Confirm scopes for catalog creation, product/QC reads, price/stock updates and orders.
 - [ ] Ask Jumia for written confirmation covering third-party SaaS connections and any required crawler routes.
 - [ ] Manually list 5–10 locally sourced products and log required attributes, QC rejections and approval times.
@@ -652,9 +653,8 @@ Required runbooks:
     effective-dated rules and a validation-first operator CLI.**
 14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit
     risk assumptions, price-tier/source-version resolution and property-based boundary tests.**
-15. `API-001` — Real Jumia Kenya authentication spike. **Diagnostic implemented against the
-    documented OAuth Self Authorization flow; awaiting founder credentials for the live `/shops`
-    validation.**
+15. `API-001` — Real Jumia Kenya authentication spike. **Implemented and validated against the
+    founder's active Kenyan shop using the documented OAuth Self Authorization flow.**
 16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
 17. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 

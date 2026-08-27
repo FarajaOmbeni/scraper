@@ -101,7 +101,10 @@ def test_check_jumia_connection_outputs_no_secrets(
 def test_check_jumia_connection_fails_before_network_without_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = CrawlerSettings(jumia_api_refresh_token_file=tmp_path / "missing")
+    settings = CrawlerSettings(
+        jumia_api_refresh_token=SecretStr(""),
+        jumia_api_refresh_token_file=tmp_path / "missing",
+    )
     monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
 
     result = CliRunner().invoke(app, ["check-jumia-connection"])

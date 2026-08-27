@@ -69,5 +69,9 @@ A successful check proves only that:
 - the resulting bearer token can read `/shops`;
 - an active Kenyan business client is visible when `kenya_available` is `true`.
 
+The published schema wraps the shop array in a `shops` property. The live endpoint observed during
+the Kenyan connection spike returned that same shop structure as a top-level array. The diagnostic
+accepts both response shapes while exposing only aggregate, non-identifying metadata.
+
 It does not prove catalog, QC, stock, price or order scopes. Validate each of those separately with
 read-only calls where available before implementing marketplace writes.

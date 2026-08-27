@@ -142,6 +142,53 @@ def test_self_authorization_omits_empty_client_secret(tmp_path: Path) -> None:
     assert result.refresh_token_persisted is False
 
 
+def test_connection_accepts_live_top_level_shops_array(tmp_path: Path) -> None:
+    transport = FakeTransport(
+        [
+            response(200, {"access_token": "access", "token_type": "bearer"}),
+            response(
+                200,
+                [
+                    {
+                        "businessClients": [
+                            {
+                                "code": "jumia-ke",
+                                "countryCode": "KE",
+                                "status": "ACTIVE",
+                            }
+                        ]
+                    }
+                ],
+            ),
+        ]
+    )
+    client = JumiaApiClient(
+        base_url="https://vendor-api.example.test",
+        client_id="client-id",
+        refresh_token="refresh-token",
+        transport=transport,
+    )
+
+    result = client.check_connection(refresh_token_path=tmp_path / "refresh_token")
+
+    assert result.shop_count == 1
+    assert result.business_client_codes == ("jumia-ke",)
+    assert result.kenya_available is True
+
+
+def test_token_exchange_rejects_top_level_array(tmp_path: Path) -> None:
+    transport = FakeTransport([response(200, [])])
+    client = JumiaApiClient(
+        base_url="https://vendor-api.example.test",
+        client_id="client-id",
+        refresh_token="refresh-token",
+        transport=transport,
+    )
+
+    with pytest.raises(JumiaApiError, match="token response did not contain a JSON object"):
+        client.check_connection(refresh_token_path=tmp_path / "refresh_token")
+
+
 def test_api_error_exposes_allowlisted_code_but_not_response_description(tmp_path: Path) -> None:
     transport = FakeTransport(
         [
