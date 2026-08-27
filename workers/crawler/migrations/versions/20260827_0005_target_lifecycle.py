@@ -18,7 +18,18 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("raw_artifacts", sa.Column("requested_url", sa.Text(), nullable=True))
+    # Migration-only backfill: temporarily remove the database append-only trigger, restore it in
+    # the same transactional DDL migration, and leave application writes protected at all times
+    # outside this transaction.
+    op.execute("DROP TRIGGER raw_artifacts_immutable ON raw_artifacts")
     op.execute("UPDATE raw_artifacts SET requested_url = response_url")
+    op.execute(
+        """
+        CREATE TRIGGER raw_artifacts_immutable
+        BEFORE UPDATE OR DELETE ON raw_artifacts
+        FOR EACH ROW EXECUTE FUNCTION reject_raw_artifact_mutation()
+        """
+    )
     op.alter_column("raw_artifacts", "requested_url", nullable=False)
 
     op.add_column(
