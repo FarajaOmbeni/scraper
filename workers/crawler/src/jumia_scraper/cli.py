@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +16,13 @@ from jumia_scraper.db import build_engine
 from jumia_scraper.fees import FeeImportMetadata, import_fee_rules, load_fee_rule_csv
 from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
 from jumia_scraper.parser import parse_jumia_product
+from jumia_scraper.pricing import (
+    RiskScenario,
+    calculate_margin,
+    load_fee_schedule,
+    maximum_buying_cost,
+    required_listing_price,
+)
 from jumia_scraper.runner import ScheduledCrawlError, run_autonomous_crawl, run_scheduled_crawl
 from jumia_scraper.seeds import load_reviewed_seed
 
@@ -167,6 +174,97 @@ def import_fee_rule_file(
     finally:
         engine.dispose()
     typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
+
+
+@app.command("calculate-price-scenario")
+def calculate_price_scenario(
+    category_key: Annotated[str, typer.Argument(help="Marketplace category identifier.")],
+    market_price_minor: Annotated[
+        int, typer.Option(min=1, help="Candidate listing/market price in minor units.")
+    ],
+    landed_cost_minor: Annotated[
+        int, typer.Option(min=0, help="Actual or quoted landed buying cost in minor units.")
+    ],
+    target_margin_bps: Annotated[
+        int, typer.Option(min=0, max=9999, help="Target profit margin in basis points.")
+    ],
+    return_allowance_bps: Annotated[
+        int, typer.Option(min=0, max=10000, help="Explicit return allowance in basis points.")
+    ] = 0,
+    cancellation_allowance_bps: Annotated[
+        int, typer.Option(min=0, max=10000, help="Explicit cancellation allowance in basis points.")
+    ] = 0,
+    additional_cost_minor: Annotated[
+        int, typer.Option(min=0, help="Other explicit per-item costs in minor units.")
+    ] = 0,
+    as_of: Annotated[
+        str, typer.Option(help="Fee schedule date in YYYY-MM-DD; defaults to today.")
+    ] = "",
+    marketplace: Annotated[str, typer.Option(help="Marketplace identifier.")] = "jumia_ke",
+    country_code: Annotated[str, typer.Option(help="Two-letter ISO country code.")] = "KE",
+    currency: Annotated[str, typer.Option(help="Three-letter scenario currency.")] = "KES",
+) -> None:
+    """Calculate margin, required price and maximum buying cost from imported fee rules."""
+    try:
+        effective_date = date.fromisoformat(as_of) if as_of else datetime.now(UTC).date()
+        risk = RiskScenario(return_allowance_bps, cancellation_allowance_bps)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            try:
+                schedule = load_fee_schedule(
+                    session,
+                    marketplace=marketplace,
+                    country_code=country_code,
+                    category_key=category_key,
+                    currency=currency,
+                    as_of=effective_date,
+                )
+                at_market_price = calculate_margin(
+                    schedule,
+                    listing_price_minor=market_price_minor,
+                    landed_cost_minor=landed_cost_minor,
+                    risk=risk,
+                    additional_cost_minor=additional_cost_minor,
+                )
+                required_price = required_listing_price(
+                    schedule,
+                    landed_cost_minor=landed_cost_minor,
+                    target_margin_bps=target_margin_bps,
+                    risk=risk,
+                    additional_cost_minor=additional_cost_minor,
+                )
+                maximum_cost = maximum_buying_cost(
+                    schedule,
+                    listing_price_minor=market_price_minor,
+                    target_margin_bps=target_margin_bps,
+                    risk=risk,
+                    additional_cost_minor=additional_cost_minor,
+                )
+            except ValueError as error:
+                raise typer.BadParameter(str(error)) from error
+    finally:
+        engine.dispose()
+    typer.echo(
+        json.dumps(
+            {
+                "as_of": effective_date.isoformat(),
+                "category_key": schedule.category_key,
+                "currency": schedule.currency,
+                "risk": asdict(risk),
+                "target_margin_bps": target_margin_bps,
+                "at_market_price": asdict(at_market_price),
+                "required_listing_price": asdict(required_price),
+                "maximum_buying_cost": asdict(maximum_cost),
+            },
+            default=str,
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 @app.command("run-scheduled")

@@ -46,6 +46,39 @@ category_key,category_name,charge_type,calculation_type,rate_percent,amount_mino
   engine resolves the newest applicable effective rule and source version deterministically.
 - The entire file is validated and imported atomically, with a maximum of 10,000 rules per file.
 
-The next fee-engine increment uses these rules for listing-price, realised-margin and maximum-buy-
-cost calculations. Until reviewed Kenyan rates are imported, those calculations must report that
-fee data is unavailable rather than assume defaults.
+The calculation engine uses these rules for listing-price, margin and maximum-buy-cost scenarios.
+Until reviewed Kenyan rates are imported, those calculations report that fee data is unavailable
+rather than assume defaults.
+
+## Pricing scenarios
+
+After a reviewed schedule is imported, an operator can calculate all three pre-sourcing views in
+one command:
+
+```bash
+.venv/bin/market-crawler calculate-price-scenario phones \
+  --market-price-minor 100000 \
+  --landed-cost-minor 45000 \
+  --target-margin-bps 2000 \
+  --return-allowance-bps 500 \
+  --cancellation-allowance-bps 200 \
+  --additional-cost-minor 0 \
+  --as-of 2026-09-01
+```
+
+The result contains:
+
+- the fee, cost, profit and margin breakdown at the supplied market price;
+- the lowest listing price that meets the target margin; and
+- the maximum landed buying cost compatible with the market price and target margin.
+
+Amounts are integer minor units and percentages are integer basis points. Percentage charges are
+rounded half-up to the nearest minor unit. Required profit is rounded upward so maximum-buying-cost
+results never overstate the target. Price-tier upper bounds and `effective_to` dates are exclusive.
+
+Rule resolution first prefers an exact category over the `*` fallback, then the newest imported
+source version that is effective on the scenario date. The calculation requires commission,
+shipping contribution, order processing and packaging rules. When a charge genuinely does not
+apply, the reviewed schedule must contain an explicit zero rule; missing data stops the calculation.
+Return and cancellation allowances are required scenario inputs in the calculation contract and
+are always returned in the breakdown—they are never hidden constants.

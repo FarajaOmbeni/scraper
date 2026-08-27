@@ -131,7 +131,9 @@ Published marketplace fees are loaded through a validation-first operator CLI in
 effective-dated import batches. Percentage rates use integer basis points and fixed charges use
 integer minor units. The database rejects ambiguous overlapping rules, and every import retains its
 source document hash and operator identity. The CSV contract and commands are documented in
-[`docs/FEE_RULES.md`](docs/FEE_RULES.md).
+[`docs/FEE_RULES.md`](docs/FEE_RULES.md). The same operator CLI calculates fee-aware margin,
+required listing price and maximum landed buying cost while exposing return and cancellation
+allowances explicitly.
 
 ## Raw-response evidence
 

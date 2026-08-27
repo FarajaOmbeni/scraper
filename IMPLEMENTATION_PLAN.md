@@ -325,10 +325,12 @@ Engineering work:
   versioning.
 - [x] Build a validation-first, admin-only atomic import path for published fee tables with source
   provenance and idempotent document hashing.
-- [ ] Implement `price -> realised margin` and `target margin -> required price` calculations.
-- [ ] Add the pre-sourcing calculation: market price -> maximum allowable landed buying cost.
-- [ ] Include return/cancellation allowance as an explicit scenario, not a hidden constant.
-- [ ] Create golden fee examples and property-based tests around boundary values.
+- [x] Implement `price -> margin` and `target margin -> required price` calculations with exact
+  minor-unit rounding and traceable applied rules; final payout reconciliation remains in Phase F.
+- [x] Add the pre-sourcing calculation: market price -> maximum allowable landed buying cost.
+- [x] Include return/cancellation allowance as an explicit scenario, not a hidden constant.
+- [x] Create 20 golden fee examples and property-based tests around boundary values and inverse
+  calculations.
 
 Exit gate:
 
@@ -644,7 +646,8 @@ Required runbooks:
 12. `DATA-002` — Initial rolling price/review/rank features.
 13. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
     effective-dated rules and a validation-first operator CLI.**
-14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests.
+14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit
+    risk assumptions, price-tier/source-version resolution and property-based boundary tests.**
 15. `API-001` — Real Jumia Kenya authentication spike.
 16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
 17. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
