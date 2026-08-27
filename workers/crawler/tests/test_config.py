@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from jumia_scraper.config import CrawlerSettings
 from pydantic import SecretStr, ValidationError
@@ -86,3 +88,30 @@ def test_cloud_database_fields_are_all_required() -> None:
 
     with pytest.raises(ValueError, match="CRAWLER_DB_NAME"):
         _ = settings.resolved_database_url
+
+
+def test_jumia_api_requires_https() -> None:
+    with pytest.raises(ValidationError, match="JUMIA_API_BASE_URL"):
+        CrawlerSettings(jumia_api_base_url="http://vendor-api.example.test")
+
+
+def test_rotated_jumia_refresh_token_file_takes_precedence(tmp_path: Path) -> None:
+    token_path = tmp_path / "refresh_token"
+    token_path.write_text("rotated-token\n")
+    token_path.chmod(0o600)
+    settings = CrawlerSettings(
+        jumia_api_refresh_token=SecretStr("stale-env-token"),
+        jumia_api_refresh_token_file=token_path,
+    )
+
+    assert settings.resolved_jumia_refresh_token() == "rotated-token"
+
+
+def test_jumia_refresh_token_file_rejects_open_permissions(tmp_path: Path) -> None:
+    token_path = tmp_path / "refresh_token"
+    token_path.write_text("token\n")
+    token_path.chmod(0o644)
+    settings = CrawlerSettings(jumia_api_refresh_token_file=token_path)
+
+    with pytest.raises(ValueError, match="0600"):
+        settings.resolved_jumia_refresh_token()

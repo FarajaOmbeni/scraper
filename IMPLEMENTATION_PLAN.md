@@ -15,6 +15,8 @@ Current collector status:
   every 30 days by default and can be reset manually without deleting observations.
 - Versioned daily data-quality reports track planned/cohort coverage, categories, field null rates,
   duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
+- The current Jumia OAuth contract is verified from Vendor Center documentation, and a secret-safe
+  Self Authorization diagnostic is implemented for the founder's read-only Kenyan shop check.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
@@ -331,6 +333,8 @@ Engineering work:
 - [x] Include return/cancellation allowance as an explicit scenario, not a hidden constant.
 - [x] Create 20 golden fee examples and property-based tests around boundary values and inverse
   calculations.
+- [x] Implement the `API-001` Self Authorization token exchange and read-only `/shops` diagnostic;
+  the founder's real Kenyan connection and scope checks remain open above.
 
 Exit gate:
 
@@ -648,7 +652,9 @@ Required runbooks:
     effective-dated rules and a validation-first operator CLI.**
 14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit
     risk assumptions, price-tier/source-version resolution and property-based boundary tests.**
-15. `API-001` — Real Jumia Kenya authentication spike.
+15. `API-001` — Real Jumia Kenya authentication spike. **Diagnostic implemented against the
+    documented OAuth Self Authorization flow; awaiting founder credentials for the live `/shops`
+    validation.**
 16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
 17. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 

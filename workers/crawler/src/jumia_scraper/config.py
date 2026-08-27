@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
@@ -48,6 +49,12 @@ class CrawlerSettings(BaseSettings):
     crawler_completeness_drop_threshold: float = Field(default=0.20, ge=0.01, le=1)
     crawler_alert_spool_root: Path = Path(".local/alerts")
     crawler_live_fetch_enabled: bool = False
+    jumia_api_base_url: str = "https://vendor-api.jumia.com"
+    jumia_api_client_id: str = ""
+    jumia_api_client_secret: SecretStr = SecretStr("")
+    jumia_api_refresh_token: SecretStr = SecretStr("")
+    jumia_api_refresh_token_file: Path = Path(".local/jumia/refresh_token")
+    jumia_api_timeout_seconds: int = Field(default=30, ge=5, le=120)
 
     @field_validator("crawler_bot_name")
     @classmethod
@@ -55,6 +62,15 @@ class CrawlerSettings(BaseSettings):
         cleaned = value.strip()
         if not cleaned or any(character.isspace() for character in cleaned):
             raise ValueError("crawler bot name must be a non-empty HTTP product token")
+        return cleaned
+
+    @field_validator("jumia_api_base_url")
+    @classmethod
+    def validate_jumia_api_base_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        parsed = urlparse(cleaned)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.query or parsed.fragment:
+            raise ValueError("JUMIA_API_BASE_URL must be an HTTPS origin or path without a query")
         return cleaned
 
     @property
@@ -110,6 +126,26 @@ class CrawlerSettings(BaseSettings):
                 "CRAWLER_LIVE_FETCH_ENABLED=true before crawling."
             )
         self.validated_user_agent()
+
+    def resolved_jumia_refresh_token(self) -> str:
+        """Prefer the locally persisted rotated token, then fall back to the environment."""
+        path = self.jumia_api_refresh_token_file
+        if path.exists():
+            if not path.is_file():
+                raise ValueError("JUMIA_API_REFRESH_TOKEN_FILE must point to a regular file")
+            if os.name == "posix" and path.stat().st_mode & 0o077:
+                raise ValueError(
+                    "JUMIA_API_REFRESH_TOKEN_FILE permissions must be 0600 or stricter"
+                )
+            token = path.read_text(encoding="utf-8").strip()
+            if not token:
+                raise ValueError("JUMIA_API_REFRESH_TOKEN_FILE is empty")
+            return token
+
+        token = self.jumia_api_refresh_token.get_secret_value().strip()
+        if not token:
+            raise ValueError("JUMIA_API_REFRESH_TOKEN or its local token file is required")
+        return token
 
 
 @lru_cache(maxsize=1)

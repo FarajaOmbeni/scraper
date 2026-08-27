@@ -135,6 +135,14 @@ source document hash and operator identity. The CSV contract and commands are do
 required listing price and maximum landed buying cost while exposing return and cancellation
 allowances explicitly.
 
+## Jumia Vendor API connection spike
+
+The operator CLI can exchange an internal Self Authorization refresh token and make one read-only
+shop request without printing seller credentials or shop identity details. Setup, token-rotation
+behavior and the exact boundary of this check are documented in
+[`docs/JUMIA_API.md`](docs/JUMIA_API.md). Seller tokens intentionally remain outside the near-free
+crawler deployment.
+
 ## Raw-response evidence
 
 - Every fetched product response is gzip-compressed under `CRAWLER_ARTIFACT_ROOT` using a

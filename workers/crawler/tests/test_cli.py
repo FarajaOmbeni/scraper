@@ -8,6 +8,7 @@ import jumia_scraper.cli as cli_module
 import pytest
 from jumia_scraper.cli import app
 from jumia_scraper.config import CrawlerSettings
+from jumia_scraper.jumia_api import JumiaConnectionResult
 from jumia_scraper.models import (
     Base,
     CrawlHealthReport,
@@ -16,6 +17,7 @@ from jumia_scraper.models import (
     DataQualityReport,
 )
 from jumia_scraper.runner import ScheduledCrawlResult
+from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
@@ -47,6 +49,65 @@ def test_live_config_command_fails_closed_by_default(
 
     assert result.exit_code != 0
     assert isinstance(result.exception, RuntimeError)
+
+
+def test_check_jumia_connection_outputs_no_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = CrawlerSettings(
+        jumia_api_client_id="client-id",
+        jumia_api_client_secret=SecretStr("client-secret"),
+        jumia_api_refresh_token=SecretStr("refresh-secret"),
+        jumia_api_refresh_token_file=tmp_path / "refresh_token",
+    )
+
+    class FakeJumiaApiClient:
+        def __init__(self, **kwargs: object) -> None:
+            assert kwargs["client_id"] == "client-id"
+            assert kwargs["client_secret"] == "client-secret"
+            assert kwargs["refresh_token"] == "refresh-secret"
+
+        def check_connection(self, *, refresh_token_path: Path) -> JumiaConnectionResult:
+            assert refresh_token_path == tmp_path / "refresh_token"
+            return JumiaConnectionResult(
+                authenticated=True,
+                shop_count=1,
+                business_client_codes=("jumia-ke",),
+                active_country_codes=("KE",),
+                kenya_available=True,
+                token_expires_in_seconds=43_200,
+                refresh_token_persisted=True,
+            )
+
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "JumiaApiClient", FakeJumiaApiClient)
+
+    result = CliRunner().invoke(app, ["check-jumia-connection"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "active_country_codes": ["KE"],
+        "authenticated": True,
+        "business_client_codes": ["jumia-ke"],
+        "kenya_available": True,
+        "refresh_token_persisted": True,
+        "shop_count": 1,
+        "token_expires_in_seconds": 43_200,
+    }
+    assert "client-secret" not in result.stdout
+    assert "refresh-secret" not in result.stdout
+
+
+def test_check_jumia_connection_fails_before_network_without_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = CrawlerSettings(jumia_api_refresh_token_file=tmp_path / "missing")
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["check-jumia-connection"])
+
+    assert result.exit_code == 2
+    assert "JUMIA_API_REFRESH_TOKEN" in result.output
 
 
 def test_validate_url_file_accepts_reviewed_product_urls(tmp_path: Path) -> None:

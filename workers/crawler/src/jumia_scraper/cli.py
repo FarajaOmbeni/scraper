@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine
 from jumia_scraper.fees import FeeImportMetadata, import_fee_rules, load_fee_rule_csv
+from jumia_scraper.jumia_api import JumiaApiClient, JumiaApiError
 from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
 from jumia_scraper.parser import parse_jumia_product
 from jumia_scraper.pricing import (
@@ -117,6 +118,26 @@ def show_live_config() -> None:
             indent=2,
         )
     )
+
+
+@app.command("check-jumia-connection")
+def check_jumia_connection() -> None:
+    """Exchange a self-authorized refresh token and make one read-only shop request."""
+    settings = get_settings()
+    try:
+        client = JumiaApiClient(
+            base_url=settings.jumia_api_base_url,
+            client_id=settings.jumia_api_client_id,
+            client_secret=settings.jumia_api_client_secret.get_secret_value(),
+            refresh_token=settings.resolved_jumia_refresh_token(),
+            timeout_seconds=settings.jumia_api_timeout_seconds,
+        )
+        result = client.check_connection(refresh_token_path=settings.jumia_api_refresh_token_file)
+    except (JumiaApiError, OSError, ValueError) as error:
+        typer.echo(f"Jumia connection check failed: {error}", err=True)
+        raise typer.Exit(code=2) from error
+
+    typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
 
 
 @app.command("validate-url-file")
