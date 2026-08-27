@@ -13,6 +13,7 @@ from jumia_scraper.models import (
     CrawlHealthReport,
     CrawlHealthStatus,
     CrawlRun,
+    DataQualityReport,
 )
 from jumia_scraper.runner import ScheduledCrawlResult
 from sqlalchemy import Engine, create_engine
@@ -156,3 +157,45 @@ def test_show_crawl_health_outputs_recent_reports(
     payload = json.loads(result.stdout)
     assert payload[0]["status"] == "healthy"
     assert payload[0]["metrics"] == {"coverage_rate": 1.0}
+
+
+def test_generate_and_show_data_quality_commands(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'quality.sqlite3'}"
+    engine: Engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    summary_path = tmp_path / "github-summary.md"
+
+    def return_engine(database_url: str | None = None) -> Engine:
+        del database_url
+        return engine
+
+    monkeypatch.setattr(cli_module, "build_engine", return_engine)
+    monkeypatch.setattr(
+        cli_module,
+        "get_settings",
+        lambda: CrawlerSettings(database_url=database_url),
+    )
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
+
+    generated = CliRunner().invoke(
+        app,
+        ["generate-data-quality", "--window-days", "3", "--github-summary"],
+    )
+
+    assert generated.exit_code == 0
+    generated_payload = json.loads(generated.stdout)
+    assert generated_payload["status"] == "degraded"
+    assert generated_payload["metrics"]["planned_target_count"] == 0
+    assert "Daily data quality" in summary_path.read_text()
+
+    shown = CliRunner().invoke(app, ["show-data-quality", "--limit", "1"])
+
+    assert shown.exit_code == 0
+    shown_payload = json.loads(shown.stdout)
+    assert shown_payload[0]["id"] == generated_payload["id"]
+    with Session(engine) as session:
+        assert session.query(DataQualityReport).count() == 1
+    engine.dispose()

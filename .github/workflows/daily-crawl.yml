@@ -57,6 +57,11 @@ jobs:
       - name: Discover and crawl the next due batch
         run: market-crawler run-autonomous
 
+      - name: Generate daily data quality report
+        if: always()
+        continue-on-error: true
+        run: market-crawler generate-data-quality --github-summary
+
       - name: Record run outcome
         if: always()
         run: |

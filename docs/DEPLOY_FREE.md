@@ -72,6 +72,10 @@ sitemap, stores the monitoring cohort in PostgreSQL and advances its durable sha
    exploration and remaining-due counts.
 7. Enable GitHub email notifications for failed workflows.
 
+Every crawler execution also generates a persisted daily data-quality snapshot and writes its
+coverage/category summary to the workflow page. The step is initially non-blocking: crawl-health
+failures still fail the workflow, while a reporting-only defect does not interrupt collection.
+
 The committed cron runs at 00:00, 08:00 and 16:00 UTC: 03:00, 11:00 and 19:00 in Nairobi. Each run
 claims a different 80-target batch. Only the 03:00 run creates a database backup. GitHub schedules
 may begin late during busy periods; health is measured by daily cohort coverage rather than an

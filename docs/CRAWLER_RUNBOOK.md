@@ -58,6 +58,17 @@ replacement count is lower than the retired count, leave the next scheduled run 
 continue from the next sitemap shard. Investigate only if the active cohort remains below capacity
 after all configured discovery attempts, or if invalid redirects increase sharply across a batch.
 
+## Daily data-quality report is degraded
+
+Run `market-crawler show-data-quality --limit 5` and compare planned coverage, parser failures,
+freshness, null rates and category distribution. Coverage is measured against targets planned so
+far, so each of the three daily batches can be assessed without waiting for the final run. The
+separate cohort-coverage value should approach 100 percent after the 19:00 Nairobi batch.
+
+Treat a single missing optional field as a baseline input, not automatically as parser breakage.
+Investigate abrupt changes, a missing observation date, duplicate keys, freshness above 26 hours or
+planned coverage below 95 percent. Raw R2 artifacts remain the evidence for parser diagnosis.
+
 ## Missed day
 
 A historical gap cannot be recreated as if it were observed on the missed date. After recovery,

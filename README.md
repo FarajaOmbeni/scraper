@@ -102,6 +102,21 @@ Inspect recent reports locally with:
 .venv/bin/market-crawler show-crawl-health --limit 10
 ```
 
+## Daily data quality and category coverage
+
+Each hosted crawl appends a versioned `data_quality_reports` row and a concise GitHub Actions job
+summary. The report compares observations with targets planned so far that day, shows total cohort
+progress, category distribution, field null rates, parser failures, duplicates, freshness, gaps and
+tracked R2 artifact growth. It is informational during the initial reliability period and cannot
+prevent the crawler from collecting data.
+
+Generate or inspect reports from a configured environment with:
+
+```bash
+.venv/bin/market-crawler generate-data-quality --window-days 7
+.venv/bin/market-crawler show-data-quality --limit 5
+```
+
 ## Database behavior
 
 - `marketplace_listings` stores stable marketplace identity and lifecycle metadata.

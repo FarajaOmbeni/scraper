@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,12 +13,62 @@ from sqlalchemy.orm import Session
 
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine
-from jumia_scraper.models import CrawlerControl, CrawlHealthReport
+from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
 from jumia_scraper.parser import parse_jumia_product
 from jumia_scraper.runner import ScheduledCrawlError, run_autonomous_crawl, run_scheduled_crawl
 from jumia_scraper.seeds import load_reviewed_seed
 
 app = typer.Typer(no_args_is_help=True)
+
+
+def _data_quality_payload(report: DataQualityReport) -> dict[str, object]:
+    return {
+        "id": str(report.id),
+        "source": report.source,
+        "report_date": report.report_date.isoformat(),
+        "status": report.status.value,
+        "algorithm_version": report.algorithm_version,
+        "metrics": report.metrics,
+        "category_breakdown": report.category_breakdown,
+        "daily_observation_counts": report.daily_observation_counts,
+        "reasons": report.reasons,
+        "generated_at": report.generated_at.isoformat(),
+    }
+
+
+def append_data_quality_summary(report: DataQualityReport, path: Path) -> None:
+    metrics = report.metrics
+    planned = int(metrics.get("planned_target_count", 0))
+    observed = int(metrics.get("distinct_listing_count", 0))
+    coverage = metrics.get("planned_coverage_rate")
+    coverage_text = f"{float(coverage):.1%}" if coverage is not None else "n/a"
+    cohort_coverage_value = metrics.get("cohort_coverage_rate")
+    cohort_coverage = float(cohort_coverage_value) if cohort_coverage_value is not None else 0.0
+    categories = report.category_breakdown[:5]
+    category_lines = (
+        "\n".join(
+            f"- {entry['category']}: {entry['observations']} observations" for entry in categories
+        )
+        or "- No observations yet"
+    )
+    reason_lines = (
+        "\n".join(f"- {reason['code']}: {reason['message']}" for reason in report.reasons)
+        or "- None"
+    )
+    content = (
+        "\n## Daily data quality\n\n"
+        f"Status: **{report.status.value}**  \n"
+        f"Observed/planned: **{observed}/{planned} ({coverage_text})**  \n"
+        f"Active cohort progress: **{cohort_coverage:.1%}**  \n"
+        f"Parser failures today: **{metrics.get('parser_failure_count', 0)}**  \n"
+        f"Failing active targets: **{metrics.get('failing_active_target_count', 0)}**\n\n"
+        "Top categories:\n"
+        f"{category_lines}\n\n"
+        "Quality reasons:\n"
+        f"{reason_lines}\n"
+    )
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(content)
 
 
 @app.command("parse-fixture")
@@ -236,6 +287,56 @@ def show_crawl_health(
                 }
                 for report in reports
             ]
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("generate-data-quality")
+def generate_data_quality(
+    window_days: Annotated[int, typer.Option(min=1, max=90)] = 7,
+    github_summary: Annotated[
+        bool,
+        typer.Option("--github-summary/--no-github-summary"),
+    ] = False,
+) -> None:
+    """Generate and persist a versioned daily coverage and data-quality report."""
+    from jumia_scraper.reporting import generate_data_quality_report
+
+    settings = get_settings()
+    engine = build_engine(settings.resolved_database_url)
+    try:
+        with Session(engine) as session:
+            report = generate_data_quality_report(
+                session,
+                now=datetime.now(UTC),
+                window_days=window_days,
+            )
+            session.commit()
+            payload = _data_quality_payload(report)
+            if github_summary:
+                summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+                if summary_path:
+                    append_data_quality_summary(report, Path(summary_path))
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("show-data-quality")
+def show_data_quality(
+    limit: Annotated[int, typer.Option(min=1, max=100)] = 5,
+) -> None:
+    """Display recent persisted daily data-quality reports."""
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            reports = session.scalars(
+                select(DataQualityReport)
+                .order_by(DataQualityReport.generated_at.desc())
+                .limit(limit)
+            ).all()
+            payload = [_data_quality_payload(report) for report in reports]
     finally:
         engine.dispose()
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))

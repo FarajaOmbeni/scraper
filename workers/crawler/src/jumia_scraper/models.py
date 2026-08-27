@@ -271,6 +271,29 @@ class CrawlHealthReport(Base):
     )
 
 
+class DataQualityReport(Base):
+    __tablename__ = "data_quality_reports"
+    __table_args__ = (
+        Index("ix_data_quality_source_date", "source", "report_date", "generated_at"),
+        Index("ix_data_quality_status_time", "status", "generated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    report_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[CrawlHealthStatus] = mapped_column(
+        Enum(CrawlHealthStatus, native_enum=False), nullable=False
+    )
+    algorithm_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    category_breakdown: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    daily_observation_counts: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    reasons: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
 class CrawlerControl(Base):
     __tablename__ = "crawler_controls"
     __table_args__ = (
@@ -364,4 +387,12 @@ def prevent_raw_artifact_mutation(*_: object) -> None:
 def prevent_health_report_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "crawl health reports are append-only; write a new report instead"
+    )
+
+
+@event.listens_for(DataQualityReport, "before_update")
+@event.listens_for(DataQualityReport, "before_delete")
+def prevent_data_quality_report_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "data quality reports are append-only; generate a new report instead"
     )

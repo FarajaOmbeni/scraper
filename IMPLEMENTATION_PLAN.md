@@ -13,6 +13,8 @@ Current collector status:
   cohort once per day, and writes one rolling PostgreSQL backup to R2.
 - The cohort is 80 percent long-lived core history and 20 percent exploration. Exploration rotates
   every 30 days by default and can be reset manually without deleting observations.
+- Versioned daily data-quality reports track planned/cohort coverage, categories, field null rates,
+  duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
@@ -152,7 +154,8 @@ The immediate goal is a narrow vertical slice, not broad marketplace coverage.
 - [ ] Emit crawl metrics: requested, successful, blocked, parsed, inserted, unchanged, failed and duration.
 - [ ] Add field-completeness metrics and an alert for a sharp drop.
 - [x] Schedule three conservative, disjoint daily batches.
-- [ ] Produce a coverage report and inspect at least 20 stored observations manually.
+- [x] Produce a coverage report.
+- [ ] Inspect at least 20 stored observations manually.
 
 Definition of done for the first scrape:
 
@@ -280,7 +283,8 @@ Work:
 - [ ] Add home and kitchen.
 - [ ] Add fashion with its category/variant-specific parser tests.
 - [ ] Add category-rank collection only on permitted pages.
-- [ ] Create daily coverage, null-rate, duplicate-rate and distribution-change reports.
+- [x] Create daily coverage, null-rate and duplicate-rate reports; distribution-change baselines
+  follow after enough daily history exists.
 - [ ] Detect price/review decreases and distinguish corrections, merged listings and parser errors.
 - [ ] Add listing lifecycle states: active, unavailable, disappeared and rediscovered.
 - [ ] Build a small internal data explorer or SQL notebook; do not build the customer dashboard yet.
