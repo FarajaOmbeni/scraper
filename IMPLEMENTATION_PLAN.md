@@ -18,6 +18,8 @@ Current collector status:
 - The current Jumia OAuth contract is verified from Vendor Center documentation, and the
   secret-safe Self Authorization diagnostic has successfully authenticated the founder's Kenyan
   shop and confirmed its active `jumia-ke` business client.
+- A bounded live capability audit has confirmed read access to shops, categories, products,
+  stock and orders. No marketplace write capability has been exercised.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
@@ -316,7 +318,10 @@ Founder/product work:
 
 - [ ] Complete Kenyan seller onboarding and KYC.
 - [x] Obtain developer/OAuth access and validate a read-only shop request.
-- [ ] Confirm scopes for catalog creation, product/QC reads, price/stock updates and orders.
+- [x] Confirm read access for categories, product/QC/price, stock and orders with bounded,
+  non-persisting API probes.
+- [ ] Confirm catalog-creation and price/stock-update permissions through written Jumia approval or
+  an approved sandbox before exercising any write endpoint.
 - [ ] Ask Jumia for written confirmation covering third-party SaaS connections and any required crawler routes.
 - [ ] Manually list 5–10 locally sourced products and log required attributes, QC rejections and approval times.
 - [ ] Record landed cost, listing price, fees, returns, payout and review growth for each product.

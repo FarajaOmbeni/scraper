@@ -74,6 +74,31 @@ class JumiaConnectionResult:
     refresh_token_persisted: bool
 
 
+@dataclass(frozen=True)
+class JumiaCapabilityCheck:
+    capability: str
+    endpoint: str
+    status: str
+    http_status: int
+    response_shape_valid: bool
+
+
+@dataclass(frozen=True)
+class JumiaCapabilityAuditResult:
+    authenticated: bool
+    all_read_capabilities_available: bool
+    refresh_token_persisted: bool
+    checks: tuple[JumiaCapabilityCheck, ...]
+
+
+@dataclass(frozen=True)
+class _ReadProbe:
+    capability: str
+    endpoint: str
+    query: dict[str, str]
+    collection_key: str
+
+
 def persist_refresh_token(path: Path, refresh_token: str) -> None:
     """Atomically persist a rotated token in a user-only local file."""
     token = refresh_token.strip()
@@ -127,23 +152,8 @@ class JumiaApiClient:
             raise ValueError("JUMIA_API_REFRESH_TOKEN or its local token file is required")
 
     def check_connection(self, *, refresh_token_path: Path) -> JumiaConnectionResult:
-        token = self._exchange_refresh_token()
-        refresh_token_persisted = False
-        if token.refresh_token:
-            persist_refresh_token(refresh_token_path, token.refresh_token)
-            refresh_token_persisted = True
-
-        response = self._transport.request(
-            "GET",
-            f"{self._base_url}/shops",
-            headers={
-                "Accept": "application/json",
-                "Authorization": f"Bearer {token.value}",
-                "User-Agent": "JumiaSellerPlatform/0.1",
-            },
-            data=None,
-            timeout_seconds=self._timeout_seconds,
-        )
+        token, refresh_token_persisted = self._refresh_access_token(refresh_token_path)
+        response = self._authorized_get(token.value, "/shops")
         payload = self._decode_response(response, operation="shop request")
         shops_value: object
         if isinstance(payload, dict):
@@ -192,6 +202,117 @@ class JumiaApiClient:
             kenya_available=kenya_available,
             token_expires_in_seconds=token.expires_in_seconds,
             refresh_token_persisted=refresh_token_persisted,
+        )
+
+    def audit_read_capabilities(self, *, refresh_token_path: Path) -> JumiaCapabilityAuditResult:
+        """Probe documented reads without returning or persisting marketplace records."""
+        token, refresh_token_persisted = self._refresh_access_token(refresh_token_path)
+        probes = (
+            _ReadProbe("shop_read", "/shops", {}, "shops"),
+            _ReadProbe(
+                "catalog_category_read",
+                "/catalog/categories",
+                {"page": "1"},
+                "categories",
+            ),
+            _ReadProbe(
+                "product_qc_price_read",
+                "/catalog/products",
+                {"size": "1"},
+                "products",
+            ),
+            _ReadProbe(
+                "stock_read",
+                "/catalog/stock",
+                {"size": "1"},
+                "products",
+            ),
+            _ReadProbe(
+                "order_read",
+                "/orders",
+                {
+                    "country": "KE",
+                    "createdAfter": "2000-01-01",
+                    "createdBefore": "2000-01-02",
+                    "size": "1",
+                },
+                "orders",
+            ),
+        )
+        checks = tuple(self._run_read_probe(token.value, probe) for probe in probes)
+        return JumiaCapabilityAuditResult(
+            authenticated=True,
+            all_read_capabilities_available=all(check.status == "available" for check in checks),
+            refresh_token_persisted=refresh_token_persisted,
+            checks=checks,
+        )
+
+    def _refresh_access_token(self, refresh_token_path: Path) -> tuple[AccessToken, bool]:
+        token = self._exchange_refresh_token()
+        if not token.refresh_token:
+            return token, False
+        persist_refresh_token(refresh_token_path, token.refresh_token)
+        return token, True
+
+    def _authorized_get(
+        self,
+        access_token: str,
+        endpoint: str,
+        query: dict[str, str] | None = None,
+    ) -> HttpResponse:
+        url = f"{self._base_url}{endpoint}"
+        if query:
+            url = f"{url}?{urlencode(query)}"
+        return self._transport.request(
+            "GET",
+            url,
+            headers={
+                "Accept": "application/json",
+                "Authorization": f"Bearer {access_token}",
+                "User-Agent": "JumiaSellerPlatform/0.1",
+            },
+            data=None,
+            timeout_seconds=self._timeout_seconds,
+        )
+
+    def _run_read_probe(self, access_token: str, probe: _ReadProbe) -> JumiaCapabilityCheck:
+        response = self._authorized_get(access_token, probe.endpoint, probe.query)
+        if not 200 <= response.status < 300:
+            status = {
+                401: "unauthorized",
+                403: "forbidden",
+                404: "unavailable",
+                501: "unavailable",
+            }.get(response.status, "error")
+            return JumiaCapabilityCheck(
+                capability=probe.capability,
+                endpoint=probe.endpoint,
+                status=status,
+                http_status=response.status,
+                response_shape_valid=False,
+            )
+
+        try:
+            payload = self._decode_response(response, operation=f"{probe.capability} probe")
+        except JumiaApiError:
+            return JumiaCapabilityCheck(
+                capability=probe.capability,
+                endpoint=probe.endpoint,
+                status="invalid_response",
+                http_status=response.status,
+                response_shape_valid=False,
+            )
+        if isinstance(payload, dict):
+            collection: object = cast(dict[str, object], payload).get(probe.collection_key)
+        else:
+            collection = payload
+        shape_valid = isinstance(collection, list)
+        return JumiaCapabilityCheck(
+            capability=probe.capability,
+            endpoint=probe.endpoint,
+            status="available" if shape_valid else "invalid_response",
+            http_status=response.status,
+            response_shape_valid=shape_valid,
         )
 
     def _exchange_refresh_token(self) -> AccessToken:

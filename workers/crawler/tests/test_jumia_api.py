@@ -189,6 +189,83 @@ def test_token_exchange_rejects_top_level_array(tmp_path: Path) -> None:
         client.check_connection(refresh_token_path=tmp_path / "refresh_token")
 
 
+def test_read_capability_audit_uses_only_bounded_get_requests(tmp_path: Path) -> None:
+    transport = FakeTransport(
+        [
+            response(
+                200,
+                {
+                    "access_token": "access-secret",
+                    "refresh_token": "rotated-refresh",
+                    "token_type": "bearer",
+                },
+            ),
+            response(200, []),
+            response(200, {"categories": []}),
+            response(200, {"products": []}),
+            response(200, {"products": []}),
+            response(200, {"orders": []}),
+        ]
+    )
+    client = JumiaApiClient(
+        base_url="https://vendor-api.example.test",
+        client_id="client-id",
+        refresh_token="refresh-token",
+        transport=transport,
+    )
+
+    result = client.audit_read_capabilities(refresh_token_path=tmp_path / "refresh_token")
+
+    assert result.authenticated is True
+    assert result.all_read_capabilities_available is True
+    assert result.refresh_token_persisted is True
+    assert [check.capability for check in result.checks] == [
+        "shop_read",
+        "catalog_category_read",
+        "product_qc_price_read",
+        "stock_read",
+        "order_read",
+    ]
+    assert all(check.status == "available" for check in result.checks)
+    read_calls = transport.calls[1:]
+    assert all(call["method"] == "GET" and call["data"] is None for call in read_calls)
+    assert read_calls[1]["url"] == "https://vendor-api.example.test/catalog/categories?page=1"
+    assert read_calls[2]["url"] == "https://vendor-api.example.test/catalog/products?size=1"
+    assert read_calls[3]["url"] == "https://vendor-api.example.test/catalog/stock?size=1"
+    assert read_calls[4]["url"] == (
+        "https://vendor-api.example.test/orders?country=KE&createdAfter=2000-01-01&"
+        "createdBefore=2000-01-02&size=1"
+    )
+
+
+def test_read_capability_audit_reports_denied_scope_without_response_body(
+    tmp_path: Path,
+) -> None:
+    transport = FakeTransport(
+        [
+            response(200, {"access_token": "access", "token_type": "bearer"}),
+            response(200, {"shops": []}),
+            response(200, {"categories": []}),
+            response(200, {"products": []}),
+            response(403, {"error": "forbidden", "detail": "private-detail"}),
+            response(200, {"orders": []}),
+        ]
+    )
+    client = JumiaApiClient(
+        base_url="https://vendor-api.example.test",
+        client_id="client-id",
+        refresh_token="refresh-token",
+        transport=transport,
+    )
+
+    result = client.audit_read_capabilities(refresh_token_path=tmp_path / "refresh_token")
+
+    assert result.all_read_capabilities_available is False
+    assert result.checks[3].status == "forbidden"
+    assert result.checks[3].http_status == 403
+    assert "private-detail" not in repr(result)
+
+
 def test_api_error_exposes_allowlisted_code_but_not_response_description(tmp_path: Path) -> None:
     transport = FakeTransport(
         [

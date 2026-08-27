@@ -140,6 +140,30 @@ def check_jumia_connection() -> None:
     typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
 
 
+@app.command("audit-jumia-capabilities")
+def audit_jumia_capabilities() -> None:
+    """Probe documented Jumia reads without exposing or storing marketplace records."""
+    settings = get_settings()
+    try:
+        client = JumiaApiClient(
+            base_url=settings.jumia_api_base_url,
+            client_id=settings.jumia_api_client_id,
+            client_secret=settings.jumia_api_client_secret.get_secret_value(),
+            refresh_token=settings.resolved_jumia_refresh_token(),
+            timeout_seconds=settings.jumia_api_timeout_seconds,
+        )
+        result = client.audit_read_capabilities(
+            refresh_token_path=settings.jumia_api_refresh_token_file
+        )
+    except (JumiaApiError, OSError, ValueError) as error:
+        typer.echo(f"Jumia capability audit failed: {error}", err=True)
+        raise typer.Exit(code=2) from error
+
+    typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
+    if not result.all_read_capabilities_available:
+        raise typer.Exit(code=3)
+
+
 @app.command("validate-url-file")
 def validate_url_file(
     url_file: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],

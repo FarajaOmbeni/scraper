@@ -8,7 +8,11 @@ import jumia_scraper.cli as cli_module
 import pytest
 from jumia_scraper.cli import app
 from jumia_scraper.config import CrawlerSettings
-from jumia_scraper.jumia_api import JumiaConnectionResult
+from jumia_scraper.jumia_api import (
+    JumiaCapabilityAuditResult,
+    JumiaCapabilityCheck,
+    JumiaConnectionResult,
+)
 from jumia_scraper.models import (
     Base,
     CrawlHealthReport,
@@ -111,6 +115,56 @@ def test_check_jumia_connection_fails_before_network_without_credentials(
 
     assert result.exit_code == 2
     assert "JUMIA_API_REFRESH_TOKEN" in result.output
+
+
+def test_audit_jumia_capabilities_reports_safe_statuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = CrawlerSettings(
+        jumia_api_client_id="client-id",
+        jumia_api_refresh_token=SecretStr("refresh-secret"),
+        jumia_api_refresh_token_file=tmp_path / "refresh_token",
+    )
+
+    class FakeJumiaApiClient:
+        def __init__(self, **kwargs: object) -> None:
+            assert kwargs["refresh_token"] == "refresh-secret"
+
+        def audit_read_capabilities(
+            self, *, refresh_token_path: Path
+        ) -> JumiaCapabilityAuditResult:
+            assert refresh_token_path == tmp_path / "refresh_token"
+            return JumiaCapabilityAuditResult(
+                authenticated=True,
+                all_read_capabilities_available=False,
+                refresh_token_persisted=True,
+                checks=(
+                    JumiaCapabilityCheck(
+                        capability="order_read",
+                        endpoint="/orders",
+                        status="forbidden",
+                        http_status=403,
+                        response_shape_valid=False,
+                    ),
+                ),
+            )
+
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "JumiaApiClient", FakeJumiaApiClient)
+
+    result = CliRunner().invoke(app, ["audit-jumia-capabilities"])
+
+    assert result.exit_code == 3
+    payload = json.loads(result.stdout)
+    assert payload["authenticated"] is True
+    assert payload["checks"][0] == {
+        "capability": "order_read",
+        "endpoint": "/orders",
+        "http_status": 403,
+        "response_shape_valid": False,
+        "status": "forbidden",
+    }
+    assert "refresh-secret" not in result.stdout
 
 
 def test_validate_url_file_accepts_reviewed_product_urls(tmp_path: Path) -> None:

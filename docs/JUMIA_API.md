@@ -75,3 +75,24 @@ accepts both response shapes while exposing only aggregate, non-identifying meta
 
 It does not prove catalog, QC, stock, price or order scopes. Validate each of those separately with
 read-only calls where available before implementing marketplace writes.
+
+## Audit read capabilities
+
+After the basic connection succeeds, run the non-mutating capability audit:
+
+```bash
+.venv/bin/market-crawler audit-jumia-capabilities
+```
+
+The audit exchanges one access token and makes five bounded `GET` requests. It checks shop access,
+the first category page, at most one product with its QC/price data, at most one stock record, and
+orders from a one-day historical Kenya window with a page size of one. Returned marketplace records
+are discarded immediately. Output contains only endpoint status and response-shape validity.
+
+The command exits with status `3` if authentication succeeded but one or more read capabilities are
+unavailable. It never probes product creation, listing updates, price updates, stock updates or
+order actions. Those write permissions require explicit Jumia confirmation or a safe sandbox test.
+
+The founder's Kenyan Self Authorization application returned HTTP `200` with valid response shapes
+for all five probes during the initial live audit. This confirms read access for that application;
+it does not imply that external seller applications or write operations are approved.

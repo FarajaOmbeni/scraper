@@ -143,6 +143,13 @@ behavior and the exact boundary of this check are documented in
 [`docs/JUMIA_API.md`](docs/JUMIA_API.md). Seller tokens intentionally remain outside the near-free
 crawler deployment.
 
+The same secret-safe operator tool can audit the bounded read endpoints without printing or storing
+marketplace records:
+
+```bash
+.venv/bin/market-crawler audit-jumia-capabilities
+```
+
 ## Raw-response evidence
 
 - Every fetched product response is gzip-compressed under `CRAWLER_ARTIFACT_ROOT` using a
