@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -351,6 +351,7 @@ def generate_features_for_date(
         calendar_history_days = (feature_date - earliest_date).days + 1
         maturity = _maturity(calendar_history_days)
         snapshot = ListingFeatureSnapshot(
+            id=uuid4(),
             source=source,
             listing_id=listing_id,
             source_listing_id=listing.source_listing_id,
@@ -366,7 +367,6 @@ def generate_features_for_date(
             current_stock_status=current.stock_status,
         )
         session.add(snapshot)
-        session.flush()
         listing_rows = observations_by_listing[listing_id]
         windows = [
             _listing_window(snapshot, listing_rows, lookback_days=lookback_days)
