@@ -11,7 +11,7 @@ from typing import Any, cast
 from jumia_scraper.models import CrawlHealthStatus
 from jumia_scraper.schemas import ParsedListing
 
-HEALTH_ALGORITHM_VERSION = "crawl-health-v1"
+HEALTH_ALGORITHM_VERSION = "crawl-health-v2"
 COMPLETENESS_FIELDS = (
     "source_listing_id",
     "title",
@@ -22,6 +22,13 @@ COMPLETENESS_FIELDS = (
     "rating",
     "review_count",
     "stock_status",
+)
+REGRESSION_GATED_FIELDS = (
+    "source_listing_id",
+    "title",
+    "category_path",
+    "currency",
+    "price_minor",
 )
 
 
@@ -158,7 +165,8 @@ def evaluate_crawl_health(
     baseline_value = baseline_metrics.get("field_completeness") if baseline_metrics else None
     if isinstance(baseline_value, dict) and parsed:
         baseline_completeness = cast(dict[str, object], baseline_value)
-        for field_name, current_rate in completeness.items():
+        for field_name in REGRESSION_GATED_FIELDS:
+            current_rate = completeness[field_name]
             previous_rate: object = baseline_completeness.get(field_name)
             if not isinstance(previous_rate, (int, float)):
                 continue

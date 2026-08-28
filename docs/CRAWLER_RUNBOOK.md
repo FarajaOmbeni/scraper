@@ -28,7 +28,13 @@
 ## Alert: crawl health degraded or critical
 
 The log contains `CRAWL_HEALTH_ALERT` and its run ID, metrics and reason codes. Compare its field
-completeness and coverage with the previous healthy report. For a likely marketplace markup change:
+completeness and coverage with the previous healthy report.
+
+The health gate compares completeness regressions only for identity, title, category, currency and
+price. Brand, rating, review and stock completeness remain visible metrics but do not independently
+fail a run because their natural availability varies by category and cohort composition.
+
+For a likely marketplace markup change:
 
 1. disable the active schedule so the broken parser cannot create more bad observations;
 2. retain the failed response artifact and parser-failure row;

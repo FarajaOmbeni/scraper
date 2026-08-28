@@ -58,10 +58,10 @@ def test_health_evaluation_marks_total_parser_breakage_critical() -> None:
 
 def test_health_evaluation_detects_field_regression() -> None:
     stats = _healthy_stats()
-    stats["fields/brand/present"] = 5
+    stats["fields/title/present"] = 5
     evaluation = evaluate_crawl_health(
         stats,
-        baseline_metrics={"field_completeness": {"brand": 1.0}},
+        baseline_metrics={"field_completeness": {"title": 1.0}},
         min_parser_success_rate=0.95,
         min_coverage_rate=0.95,
         completeness_drop_threshold=0.20,
@@ -71,9 +71,25 @@ def test_health_evaluation_detects_field_regression() -> None:
     assert evaluation.reasons == [
         {
             "code": "field_completeness_drop",
-            "message": "brand completeness dropped by 50.0%",
+            "message": "title completeness dropped by 50.0%",
         }
     ]
+
+
+def test_optional_brand_mix_does_not_fail_crawl_health() -> None:
+    stats = _healthy_stats()
+    stats["fields/brand/present"] = 5
+    evaluation = evaluate_crawl_health(
+        stats,
+        baseline_metrics={"field_completeness": {"brand": 1.0}},
+        min_parser_success_rate=0.95,
+        min_coverage_rate=0.95,
+        completeness_drop_threshold=0.20,
+    )
+
+    assert evaluation.status == CrawlHealthStatus.HEALTHY
+    assert evaluation.reasons == []
+    assert evaluation.metrics["field_completeness"]["brand"] == 0.5
 
 
 def test_file_alert_sink_is_atomic_and_idempotent(tmp_path: Path) -> None:
