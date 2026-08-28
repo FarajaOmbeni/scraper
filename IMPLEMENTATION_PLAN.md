@@ -17,6 +17,9 @@ Current collector status:
   duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
 - A separate fail-closed collector records append-only visible first-page positions for five
   reviewed category families once daily. The metric is explicitly not presented as sales rank.
+- Versioned DATA-002 feature jobs produce traceable 1-, 7-, 14- and 30-day price, review,
+  availability and per-category position windows. Two-day history unlocks only the day-over-day
+  window; maturity remains explicitly insufficient under 14 days.
 - The current Jumia OAuth contract is verified from Vendor Center documentation, and the
   secret-safe Self Authorization diagnostic has successfully authenticated the founder's Kenyan
   shop and confirmed its active `jumia-ke` business client.
@@ -362,8 +365,11 @@ Objectives:
 
 Work:
 
-- [ ] Build rolling 7-, 14- and 30-day features for price, reviews, availability and permitted rank data.
-- [ ] Detect restocks and prevent a restock from being counted as negative sales.
+- [x] Build versioned 1-, 7-, 14- and 30-day features for price, reviews, availability and
+  permitted category-position data. Exact endpoint and coverage rules prevent partial history from
+  being presented as a complete window.
+- [x] Detect explicit in-stock/out-of-stock transitions, distinguish restocks from stockouts and
+  keep them as inventory signals rather than inferred negative sales.
 - [ ] Create demand, margin-headroom, competition, freshness and confidence components.
 - [ ] Normalize components by comparable category rather than across the whole marketplace.
 - [ ] Create a versioned weighted score; do not directly multiply raw values or divide by seller count.
@@ -659,7 +665,9 @@ Required runbooks:
 11. `DATA-001` — Rank observation model and permitted category-rank parser. **Implemented as
     immutable visible-category-position snapshots with strict route/grid validation and a
     health-gated once-daily hosted run.**
-12. `DATA-002` — Initial rolling price/review/rank features.
+12. `DATA-002` — Initial rolling price/review/rank features. **Implemented with immutable,
+    traceable per-listing and per-category windows, conservative maturity labels and a two-day
+    idempotent hosted backfill.**
 13. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
     effective-dated rules and a validation-first operator CLI.**
 14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit

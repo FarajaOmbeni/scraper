@@ -143,6 +143,15 @@ known listings when possible and fails closed on ambiguous page metadata. This s
 category position, not a Jumia sales or organic rank. The route policy, schema semantics, safety
 gates and commands are documented in [`docs/CATEGORY_RANKS.md`](docs/CATEGORY_RANKS.md).
 
+## Rolling marketplace features
+
+DATA-002 derives immutable 1-, 7-, 14- and 30-day price, review, availability and per-category
+position windows. With two days of data, only the day-over-day window is available and the listing
+remains `insufficient_history`; longer windows unlock automatically from real observations. Every
+derived row retains its source IDs and algorithm version. See
+[`docs/ROLLING_FEATURES.md`](docs/ROLLING_FEATURES.md) for exact maturity, coverage and anomaly
+rules.
+
 ## Jumia Vendor API connection spike
 
 The operator CLI can exchange an internal Self Authorization refresh token and make one read-only
@@ -184,7 +193,8 @@ The default hosted path is deliberately scale-to-zero:
 
 The workflow is committed at [`.github/workflows/daily-crawl.yml`](.github/workflows/daily-crawl.yml).
 It applies migrations, autonomously discovers targets, enforces an 80-URL per-run budget, runs the
-health-gated crawl, records reviewed category positions once daily and creates one compressed
+health-gated crawl, records reviewed category positions once daily, generates rolling features and
+creates one compressed
 database backup per day. Setup and secret names are documented in
 [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md).
 

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import jumia_scraper.cli as cli_module
 import pytest
 from jumia_scraper.cli import app
 from jumia_scraper.config import CrawlerSettings
+from jumia_scraper.features import FeatureGenerationResult
 from jumia_scraper.jumia_api import (
     JumiaCapabilityAuditResult,
     JumiaCapabilityCheck,
@@ -36,6 +37,51 @@ def test_parse_fixture_command_outputs_normalized_json() -> None:
     payload = json.loads(result.stdout)
     assert payload["source_listing_id"] == "ACME-SPK-001"
     assert payload["price_minor"] == 149_900
+
+
+def test_generate_features_backfills_observed_dates_and_reports_maturity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    processed_dates = [date(2026, 8, 27), date(2026, 8, 28)]
+
+    def return_engine(_url: str | None = None) -> Engine:
+        return engine
+
+    def observed_dates(_session: Session, *, as_of: date, backfill_days: int) -> list[date]:
+        return processed_dates if as_of == date(2026, 8, 28) and backfill_days == 2 else []
+
+    monkeypatch.setattr(cli_module, "build_engine", return_engine)
+    monkeypatch.setattr(cli_module, "get_settings", CrawlerSettings)
+    monkeypatch.setattr(cli_module, "observed_feature_dates", observed_dates)
+
+    def generate(_session: Session, *, feature_date: date) -> FeatureGenerationResult:
+        return FeatureGenerationResult(
+            feature_date=feature_date,
+            eligible_listing_count=2,
+            inserted_snapshot_count=2,
+            unchanged_snapshot_count=0,
+            listing_window_count=8,
+            rank_window_count=4,
+            insufficient_history_count=2,
+        )
+
+    monkeypatch.setattr(cli_module, "generate_features_for_date", generate)
+
+    result = CliRunner().invoke(
+        app,
+        ["generate-features", "--as-of", "2026-08-28", "--backfill-days", "2"],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["observed_dates_processed"] == 2
+    assert payload["inserted_snapshot_count"] == 4
+    assert payload["listing_window_count"] == 16
+    assert payload["rank_window_count"] == 8
+    assert payload["insufficient_history_count"] == 4
+    assert payload["algorithm_version"] == "rolling-features-v1"
+    engine.dispose()
 
 
 def test_live_config_command_fails_closed_by_default(

@@ -69,6 +69,9 @@ jobs:
           --seed-file config/jumia_category_rank_urls.txt
           --skip-migrate
 
+      - name: Generate versioned rolling features
+        run: market-crawler generate-features --backfill-days 2
+
       - name: Generate daily data quality report
         if: always()
         continue-on-error: true

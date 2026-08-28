@@ -94,6 +94,19 @@ class FeeCalculationType(StrEnum):
     FIXED = "fixed"
 
 
+class FeatureMaturity(StrEnum):
+    INSUFFICIENT_HISTORY = "insufficient_history"
+    EARLY_LOW_CONFIDENCE = "early_low_confidence"
+    DIRECTIONAL = "directional"
+    MATURE_UNCALIBRATED = "mature_uncalibrated"
+
+
+class WindowFeatureStatus(StrEnum):
+    AVAILABLE = "available"
+    INSUFFICIENT_HISTORY = "insufficient_history"
+    MISSING_CURRENT = "missing_current"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -144,6 +157,7 @@ class MarketplaceListing(Base):
     category_rank_observations: Mapped[list[CategoryRankObservation]] = relationship(
         back_populates="listing"
     )
+    feature_snapshots: Mapped[list[ListingFeatureSnapshot]] = relationship(back_populates="listing")
 
 
 class ListingObservation(Base):
@@ -286,6 +300,164 @@ class CategoryRankObservation(Base):
     listing: Mapped[MarketplaceListing | None] = relationship(
         back_populates="category_rank_observations"
     )
+
+
+class ListingFeatureSnapshot(Base):
+    """Versioned derived features for one listing on one observation date."""
+
+    __tablename__ = "listing_feature_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "source",
+            "listing_id",
+            "feature_date",
+            "algorithm_version",
+            name="uq_listing_feature_version_window",
+        ),
+        CheckConstraint("calendar_history_days > 0", name="ck_feature_history_days_positive"),
+        CheckConstraint("observed_day_count > 0", name="ck_feature_observed_days_positive"),
+        Index(
+            "ix_listing_feature_source_date_maturity",
+            "source",
+            "feature_date",
+            "maturity",
+        ),
+        Index("ix_listing_feature_listing_date", "listing_id", "feature_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    listing_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("marketplace_listings.id"), nullable=False
+    )
+    source_listing_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    feature_date: Mapped[date] = mapped_column(Date, nullable=False)
+    algorithm_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    maturity: Mapped[FeatureMaturity] = mapped_column(
+        Enum(FeatureMaturity, native_enum=False), nullable=False
+    )
+    earliest_observation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    latest_observation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    calendar_history_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_day_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    current_review_count: Mapped[int | None] = mapped_column(Integer)
+    current_stock_status: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    listing: Mapped[MarketplaceListing] = relationship(back_populates="feature_snapshots")
+    windows: Mapped[list[ListingWindowFeature]] = relationship(
+        back_populates="snapshot", cascade="all, delete-orphan"
+    )
+    rank_windows: Mapped[list[CategoryRankWindowFeature]] = relationship(
+        back_populates="snapshot", cascade="all, delete-orphan"
+    )
+
+
+class ListingWindowFeature(Base):
+    """Price, review and availability movement over one explicit lookback."""
+
+    __tablename__ = "listing_window_features"
+    __table_args__ = (
+        UniqueConstraint("snapshot_id", "lookback_days", name="uq_listing_feature_lookback"),
+        CheckConstraint("lookback_days IN (1, 7, 14, 30)", name="ck_feature_supported_lookback"),
+        CheckConstraint("coverage_bps BETWEEN 0 AND 10000", name="ck_feature_coverage_bps"),
+        CheckConstraint("observed_day_count >= 0", name="ck_feature_window_days_nonnegative"),
+        CheckConstraint(
+            "review_growth_delta IS NULL OR review_growth_delta >= 0",
+            name="ck_feature_review_growth_nonnegative",
+        ),
+        Index("ix_listing_window_status_lookback", "status", "lookback_days"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("listing_feature_snapshots.id"), nullable=False
+    )
+    lookback_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[WindowFeatureStatus] = mapped_column(
+        Enum(WindowFeatureStatus, native_enum=False), nullable=False
+    )
+    window_start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    window_end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    baseline_observation_date: Mapped[date | None] = mapped_column(Date)
+    latest_observation_date: Mapped[date | None] = mapped_column(Date)
+    listing_observation_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_day_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    coverage_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_first_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_last_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_min_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_max_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_change_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_change_bps: Mapped[int | None] = mapped_column(Integer)
+    review_first_count: Mapped[int | None] = mapped_column(Integer)
+    review_last_count: Mapped[int | None] = mapped_column(Integer)
+    review_delta: Mapped[int | None] = mapped_column(Integer)
+    review_growth_delta: Mapped[int | None] = mapped_column(Integer)
+    review_velocity_per_day: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    review_decrease_detected: Mapped[bool] = mapped_column(nullable=False, default=False)
+    availability_known_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    available_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    unavailable_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    availability_transitions: Mapped[int] = mapped_column(Integer, nullable=False)
+    stockout_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    restock_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_observation_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+
+    snapshot: Mapped[ListingFeatureSnapshot] = relationship(back_populates="windows")
+
+
+class CategoryRankWindowFeature(Base):
+    """Visible-position movement for one listing, lookback and category surface."""
+
+    __tablename__ = "category_rank_window_features"
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_id",
+            "lookback_days",
+            "category_key",
+            name="uq_category_rank_feature_surface",
+        ),
+        CheckConstraint(
+            "lookback_days IN (1, 7, 14, 30)", name="ck_rank_feature_supported_lookback"
+        ),
+        CheckConstraint("coverage_bps BETWEEN 0 AND 10000", name="ck_rank_feature_coverage_bps"),
+        Index(
+            "ix_category_rank_window_surface_status",
+            "category_key",
+            "lookback_days",
+            "status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("listing_feature_snapshots.id"), nullable=False
+    )
+    lookback_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[WindowFeatureStatus] = mapped_column(
+        Enum(WindowFeatureStatus, native_enum=False), nullable=False
+    )
+    window_start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    window_end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    baseline_observation_date: Mapped[date | None] = mapped_column(Date)
+    latest_observation_date: Mapped[date | None] = mapped_column(Date)
+    rank_observation_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_day_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    coverage_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    position_first: Mapped[int | None] = mapped_column(Integer)
+    position_last: Mapped[int | None] = mapped_column(Integer)
+    position_best: Mapped[int | None] = mapped_column(Integer)
+    position_worst: Mapped[int | None] = mapped_column(Integer)
+    position_change: Mapped[int | None] = mapped_column(Integer)
+    source_rank_observation_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+
+    snapshot: Mapped[ListingFeatureSnapshot] = relationship(back_populates="rank_windows")
 
 
 class RawArtifact(Base):
@@ -590,6 +762,18 @@ def prevent_observation_mutation(*_: object) -> None:
 def prevent_category_rank_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "category rank observations are append-only; collect a new snapshot instead"
+    )
+
+
+@event.listens_for(ListingFeatureSnapshot, "before_update")
+@event.listens_for(ListingFeatureSnapshot, "before_delete")
+@event.listens_for(ListingWindowFeature, "before_update")
+@event.listens_for(ListingWindowFeature, "before_delete")
+@event.listens_for(CategoryRankWindowFeature, "before_update")
+@event.listens_for(CategoryRankWindowFeature, "before_delete")
+def prevent_feature_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "derived features are append-only; compute a new algorithm version instead"
     )
 
 

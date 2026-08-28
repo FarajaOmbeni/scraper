@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from jumia_scraper.config import get_settings
 from jumia_scraper.db import build_engine
+from jumia_scraper.features import generate_features_for_date, observed_feature_dates
 from jumia_scraper.fees import FeeImportMetadata, import_fee_rules, load_fee_rule_csv
 from jumia_scraper.jumia_api import JumiaApiClient, JumiaApiError
 from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
@@ -559,6 +560,60 @@ def generate_data_quality(
     finally:
         engine.dispose()
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("generate-features")
+def generate_features(
+    as_of: Annotated[
+        str,
+        typer.Option(help="Latest feature date in YYYY-MM-DD; defaults to the current UTC date."),
+    ] = "",
+    backfill_days: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            max=90,
+            help=(
+                "Recheck observed dates in this range; existing versioned snapshots are unchanged."
+            ),
+        ),
+    ] = 1,
+) -> None:
+    """Generate traceable day-over-day and rolling marketplace features."""
+    try:
+        as_of_date = date.fromisoformat(as_of) if as_of else datetime.now(UTC).date()
+    except ValueError as error:
+        raise typer.BadParameter("as-of must use YYYY-MM-DD", param_hint="--as-of") from error
+
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            dates = observed_feature_dates(
+                session,
+                as_of=as_of_date,
+                backfill_days=backfill_days,
+            )
+            results = [
+                generate_features_for_date(session, feature_date=feature_date)
+                for feature_date in dates
+            ]
+            session.commit()
+    finally:
+        engine.dispose()
+    payload = {
+        "as_of": as_of_date.isoformat(),
+        "backfill_days": backfill_days,
+        "observed_dates_processed": len(results),
+        "eligible_listing_count": sum(result.eligible_listing_count for result in results),
+        "inserted_snapshot_count": sum(result.inserted_snapshot_count for result in results),
+        "unchanged_snapshot_count": sum(result.unchanged_snapshot_count for result in results),
+        "listing_window_count": sum(result.listing_window_count for result in results),
+        "rank_window_count": sum(result.rank_window_count for result in results),
+        "insufficient_history_count": sum(result.insufficient_history_count for result in results),
+        "algorithm_version": results[-1].algorithm_version if results else "rolling-features-v1",
+        "dates": [asdict(result) for result in results],
+    }
+    typer.echo(json.dumps(payload, default=str, indent=2, sort_keys=True))
 
 
 @app.command("show-data-quality")

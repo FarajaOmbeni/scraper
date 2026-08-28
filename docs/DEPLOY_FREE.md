@@ -79,6 +79,11 @@ Every crawler execution also generates a persisted daily data-quality snapshot a
 coverage/category summary to the workflow page. The step is initially non-blocking: crawl-health
 failures still fail the workflow, while a reporting-only defect does not interrupt collection.
 
+Every successful collection also runs an idempotent two-day DATA-002 backfill. It creates the
+day-over-day window as soon as consecutive observations exist and leaves 7/14/30-day rows marked
+`insufficient_history` until their exact endpoints mature. Feature-generation failure is blocking:
+derived-data defects should be fixed rather than silently skipped.
+
 The committed cron runs at 00:17, 08:17 and 16:17 UTC: 03:17, 11:17 and 19:17 in Nairobi. The
 17-minute offset avoids GitHub Actions' documented top-of-hour congestion, where scheduled events
 can be delayed or dropped. Each run claims a different 80-target batch. Only the 03:17 run creates
