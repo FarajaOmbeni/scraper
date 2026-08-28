@@ -62,9 +62,18 @@ The standalone command remains useful for auditing discovered URLs. The hosted
 `run-autonomous` command performs the same validation, records previously seen targets, fills only
 vacant monitoring slots and advances its sitemap-shard cursor. It never deletes observations.
 
-The default 240-product cohort contains 192 long-lived core products and 48 exploration products.
-All are observed once per day across three disjoint 80-product runs. Every 30 days only the
-exploration lane rotates, preserving the core history needed for demand estimates.
+The default 240-product cohort contains 144 long-lived core products, 48 rotating exploration
+products and 48 products selected from recent category-position observations. All are observed
+once per day across three disjoint 80-product runs. Every 30 days only the exploration lane
+rotates. Until enough category evidence exists, the core lane temporarily borrows the unused
+category capacity so collection is never left idle.
+
+The category lane is reconciled from the last seven days of DATA-001 snapshots. It prioritizes
+products seen on more days, then stronger current visible position and upward movement. It does
+not interpret position as units sold. Existing core/exploration products are promoted when they
+match; unseen category products are activated; displaced or invalid targets are retired without
+deleting observations. Category targets are claimed before the other lanes on the next product
+crawl, creating the product/category overlap needed by DATA-002.
 
 After every healthy crawl, the runner reconciles each response to the original requested target.
 A confirmed `404`/`410` or a product URL that redirects to a non-product page is retired
@@ -77,6 +86,7 @@ Inspect or safely reset the cohort with:
 
 ```bash
 .venv/bin/market-crawler show-monitoring
+.venv/bin/market-crawler sync-category-cohort
 .venv/bin/market-crawler reset-monitoring --scope exploration --dry-run
 .venv/bin/market-crawler reset-monitoring --scope exploration --apply
 ```
@@ -84,8 +94,10 @@ Inspect or safely reset the cohort with:
 Use `--scope all` only when intentionally starting a completely different cohort. A reset retires
 targets; it never deletes historical observations or raw evidence.
 
-`show-monitoring` includes `failing_active`, which should normally remain zero. The autonomous run
-result also reports `invalid_retired_count` and `replacement_count` for each batch.
+`show-monitoring` includes the three lane counts, `category_target_count`,
+`category_overlap_count` and `failing_active`, which should normally remain zero. The autonomous
+run result also reports category reconciliation, invalid-retirement and replacement counts for
+each batch.
 
 ## Crawl health and alerts
 

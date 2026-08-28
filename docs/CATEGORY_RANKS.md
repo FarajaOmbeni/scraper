@@ -41,8 +41,9 @@ and deletes.
 Every card must have matching GA4/GTM listing identifiers and matching tracking/DOM positions.
 The parser stops the run if those signals disagree, the grid is absent or ambiguous, positions are
 not contiguous, or a card does not link to a valid Jumia Kenya product page. Known marketplace
-listings are linked by source listing ID; unseen cards remain valid rank observations and are not
-silently promoted into fully observed product records.
+listings are linked by source listing ID. Unseen cards remain rank observations until the explicit
+category-cohort reconciler selects them; selection creates a monitoring target, and only a later
+successful product-detail crawl creates a fully observed marketplace listing.
 
 Only the response SHA-256 is retained for these category snapshots. Raw product-detail responses
 remain in R2 under the existing evidence policy. A category parser failure fails the health gate;
@@ -68,6 +69,13 @@ The near-free workflow runs category collection at the 03:17 Africa/Nairobi sche
 workflow dispatches. The 11:17 and 19:17 jobs continue collecting disjoint product-detail batches
 but do not repeat category pages. This provides a comparable daily snapshot without consuming
 requests on duplicate intraday positions that the initial scoring model does not yet use.
+
+After the daily category run, `market-crawler sync-category-cohort` ranks candidates over a
+seven-day lookback and reconciles up to 20 percent of the bounded monitoring cohort. Repeated daily
+presence is favored first, followed by stronger latest position and upward movement calculated
+within the same category surface. The next autonomous crawl claims these products first. This
+creates comparable product-detail history for visible category products; it does not convert
+visible position into a sales estimate.
 
 If a category-position run is unhealthy, do not repeatedly retry it. Check the robots response and
 page structure first. Historical gaps are recorded as gaps and are never backdated.

@@ -65,6 +65,10 @@ def test_discovery_has_hard_safety_limits() -> None:
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_exploration_percent=101)
     with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_category_percent=101)
+    with pytest.raises(ValidationError, match="cannot exceed 100"):
+        CrawlerSettings(crawler_exploration_percent=60, crawler_category_percent=41)
+    with pytest.raises(ValidationError):
         CrawlerSettings(crawler_auto_rotate_days=366)
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_target_failure_threshold=1)

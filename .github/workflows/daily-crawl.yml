@@ -29,6 +29,8 @@ jobs:
       CRAWLER_SCHEDULED_MAX_URLS: "80"
       CRAWLER_TARGET_CAPACITY: "240"
       CRAWLER_EXPLORATION_PERCENT: "20"
+      CRAWLER_CATEGORY_PERCENT: "20"
+      CRAWLER_CATEGORY_CANDIDATE_LOOKBACK_DAYS: "7"
       CRAWLER_AUTO_ROTATE_DAYS: "30"
       CRAWLER_TARGET_FAILURE_THRESHOLD: "3"
       CRAWLER_DISCOVERY_MAX_SITEMAPS: "1"
@@ -69,6 +71,12 @@ jobs:
           --seed-file config/jumia_category_rank_urls.txt
           --skip-migrate
 
+      - name: Reconcile category-derived monitoring lane
+        if: >-
+          success() &&
+          (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 0 * * *')
+        run: market-crawler sync-category-cohort
+
       - name: Generate versioned rolling features
         run: market-crawler generate-features --backfill-days 2
 
@@ -86,6 +94,7 @@ jobs:
             echo "Result: **${{ job.status }}**"
             echo "Per-run target budget: **80 URLs**"
             echo "Daily monitoring capacity: **240 products**"
+            echo "Lane budget: **144 core / 48 exploration / up to 48 category-derived**"
             echo "Category-position pages: **5 once daily (and manual dispatch)**"
           } >> "$GITHUB_STEP_SUMMARY"
 

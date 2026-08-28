@@ -51,6 +51,19 @@ Inspect `market-crawler show-monitoring` first. Preview a reset with
 count is expected. Use `--scope all` only for an intentional complete cohort change. A reset retires
 targets and causes the next run to discover replacements; it never deletes observations.
 
+## Category-derived cohort is empty or stale
+
+Run `market-crawler show-monitoring` and compare `active_category`, `category_target_count` and
+`category_overlap_count`. Then run `market-crawler sync-category-cohort` once from a trusted
+environment. An empty category lane is expected before the first healthy DATA-001 snapshot; core
+targets temporarily occupy those slots, so total collection capacity remains full.
+
+If category targets remain empty after healthy category snapshots exist, inspect the latest
+category workflow and the seven-day lookback setting. Do not turn a position into a sales claim or
+manually delete targets. The reconciler promotes or activates the strongest eligible candidates,
+retires displaced rows and preserves their full observation history. Targets retired as
+`http_gone`, `invalid_redirect` or `repeated_parse_failure` are not automatically reactivated.
+
 ## Active target failures or automatic retirement
 
 Run `market-crawler show-monitoring` and inspect `failing_active`. A non-zero value means one or more

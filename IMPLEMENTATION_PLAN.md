@@ -11,8 +11,10 @@ Current collector status:
   Supabase PostgreSQL and Cloudflare R2 without a manually maintained seed.
 - GitHub Actions runs three disjoint 80-product batches daily, covering a 240-product monitoring
   cohort once per day, and writes one rolling PostgreSQL backup to R2.
-- The cohort is 80 percent long-lived core history and 20 percent exploration. Exploration rotates
-  every 30 days by default and can be reset manually without deleting observations.
+- The bounded cohort is 60 percent long-lived core history, 20 percent rotating exploration and
+  20 percent products prioritized from the last seven days of reviewed category observations.
+  Empty category capacity is temporarily lent to core targets, and all replacement operations
+  retire rows without deleting observation history.
 - Versioned daily data-quality reports track planned/cohort coverage, categories, field null rates,
   duplicates, parser failures, freshness, historical gaps and artifact-storage growth.
 - A separate fail-closed collector records append-only visible first-page positions for five
@@ -219,8 +221,9 @@ Definition of done for the first scrape:
 
 `crawler_controls` and `monitoring_targets`
 
-- Durable sitemap cursor, target capacity, exploration percentage and automatic rotation interval.
-- Active or retired target state, core/exploration lane and last planned observation date.
+- Durable sitemap cursor, target capacity, exploration/category percentages and automatic rotation interval.
+- Active or retired target state, core/exploration/category lane and last planned observation date.
+- Category evidence metadata used to explain cohort admission and replacement priority.
 - Target resets retire rows; they never delete marketplace observations.
 
 ### 5.2 Data rules
@@ -258,7 +261,8 @@ Work:
   database and S3-compatible contracts.
 - [x] Add autonomous bounded sitemap discovery and persist its shard cursor and target cohort.
 - [x] Claim disjoint 80-target batches so each active product is observed at most once per day.
-- [x] Preserve 192 core products and rotate 48 exploration products every 30 days by default.
+- [x] Preserve a bounded 144-core, 48-exploration and 48-category product allocation. Core targets
+  temporarily use unfilled category slots so daily capacity is not wasted.
 - [x] Add dry-run/apply reset commands for the exploration lane or complete active cohort.
 - [x] Create a compressed daily database backup in R2 with a documented 30-day lifecycle rule.
 - [ ] Add the required GitHub secrets and complete one successful manual workflow dispatch.
@@ -266,7 +270,9 @@ Work:
 - [ ] Start at roughly 10–20 requests per minute per domain; change the limit only after reviewing error rates and policy.
 - [ ] Add exponential backoff, retry budgets and a domain-level circuit breaker.
 - [x] Implement bounded sitemap discovery for the currently reviewed public sitemap route.
-- [ ] Add category-aware cohort balancing after category data has been observed on the first fetch.
+- [x] Add category-aware cohort balancing from a seven-day DATA-001 lookback, claim its products
+  first, retain explainable admission evidence and replace invalid/stale candidates without
+  deleting history.
 - [ ] Reconcile discovered listings with known listings and record first/last seen dates.
 - [ ] Add compressed raw-response retention: all parse failures and changed structures, plus a sample of normal responses.
 - [ ] Add a free external heartbeat only if GitHub's workflow notifications prove too slow or noisy.
@@ -668,14 +674,17 @@ Required runbooks:
 12. `DATA-002` — Initial rolling price/review/rank features. **Implemented with immutable,
     traceable per-listing and per-category windows, conservative maturity labels and a two-day
     idempotent hosted backfill.**
-13. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
+13. `DATA-003` — Category-to-product monitoring bridge. **Implemented with a bounded 20 percent
+    category lane, seven-day evidence ranking, invalid-target replacement, category-first claims
+    and durable cohort/overlap metrics.**
+14. `FEE-001` — Versioned fee rule schema and import validator. **Implemented with immutable,
     effective-dated rules and a validation-first operator CLI.**
-14. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit
+15. `FEE-002` — Maximum-buy-cost and margin engine with golden tests. **Implemented with explicit
     risk assumptions, price-tier/source-version resolution and property-based boundary tests.**
-15. `API-001` — Real Jumia Kenya authentication spike. **Implemented and validated against the
+16. `API-001` — Real Jumia Kenya authentication spike. **Implemented and validated against the
     founder's active Kenyan shop using the documented OAuth Self Authorization flow.**
-16. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
-17. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
+17. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
+18. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.
 

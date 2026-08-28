@@ -119,6 +119,10 @@ def show_live_config() -> None:
                 "scheduled_max_urls": settings.crawler_scheduled_max_urls,
                 "target_capacity": settings.crawler_target_capacity,
                 "exploration_percent": settings.crawler_exploration_percent,
+                "category_percent": settings.crawler_category_percent,
+                "category_candidate_lookback_days": (
+                    settings.crawler_category_candidate_lookback_days
+                ),
                 "auto_rotate_days": settings.crawler_auto_rotate_days,
                 "target_failure_threshold": settings.crawler_target_failure_threshold,
             },
@@ -433,6 +437,7 @@ def show_monitoring() -> None:
                 summary = monitoring_summary(session, control, today=datetime.now(UTC).date())
                 payload = {
                     "status": "ready",
+                    "active_category": summary.active_category,
                     "active_core": summary.active_core,
                     "active_exploration": summary.active_exploration,
                     "active_total": summary.active_total,
@@ -442,10 +447,35 @@ def show_monitoring() -> None:
                     "discovery_shard_offset": summary.discovery_shard_offset,
                     "auto_rotate_days": summary.auto_rotate_days,
                     "failing_active": summary.failing_active,
+                    "category_target_count": summary.category_target_count,
+                    "category_overlap_count": summary.category_overlap_count,
                 }
     finally:
         engine.dispose()
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("sync-category-cohort")
+def sync_category_cohort() -> None:
+    """Reconcile the bounded monitoring lane from stored category observations."""
+    from jumia_scraper.autonomy import reconcile_category_lane, sync_control
+
+    settings = get_settings()
+    now = datetime.now(UTC)
+    engine = build_engine(settings.resolved_database_url)
+    try:
+        with Session(engine) as session:
+            control = sync_control(session, settings, now=now)
+            result = reconcile_category_lane(
+                session,
+                control,
+                now=now,
+                lookback_days=settings.crawler_category_candidate_lookback_days,
+            )
+            session.commit()
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(asdict(result), indent=2, sort_keys=True))
 
 
 @app.command("reset-monitoring")

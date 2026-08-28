@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -36,6 +36,8 @@ class CrawlerSettings(BaseSettings):
     crawler_scheduled_max_urls: int = Field(default=80, ge=1, le=1_000)
     crawler_target_capacity: int = Field(default=240, ge=1, le=1_000)
     crawler_exploration_percent: int = Field(default=20, ge=0, le=100)
+    crawler_category_percent: int = Field(default=20, ge=0, le=100)
+    crawler_category_candidate_lookback_days: int = Field(default=7, ge=1, le=90)
     crawler_auto_rotate_days: int = Field(default=30, ge=0, le=365)
     crawler_target_failure_threshold: int = Field(default=3, ge=2, le=10)
     crawler_discovery_attempts_per_run: int = Field(default=2, ge=1, le=5)
@@ -65,6 +67,15 @@ class CrawlerSettings(BaseSettings):
         if not cleaned or any(character.isspace() for character in cleaned):
             raise ValueError("crawler bot name must be a non-empty HTTP product token")
         return cleaned
+
+    @model_validator(mode="after")
+    def validate_monitoring_lane_percentages(self) -> CrawlerSettings:
+        total = self.crawler_exploration_percent + self.crawler_category_percent
+        if total > 100:
+            raise ValueError(
+                "CRAWLER_EXPLORATION_PERCENT plus CRAWLER_CATEGORY_PERCENT cannot exceed 100"
+            )
+        return self
 
     @field_validator("jumia_api_base_url")
     @classmethod

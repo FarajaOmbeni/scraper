@@ -73,6 +73,7 @@ class CrawlHealthStatus(StrEnum):
 
 
 class MonitoringLane(StrEnum):
+    CATEGORY = "category"
     CORE = "core"
     EXPLORATION = "exploration"
 
@@ -591,6 +592,14 @@ class CrawlerControl(Base):
             name="ck_crawler_exploration_percent",
         ),
         CheckConstraint(
+            "category_percent BETWEEN 0 AND 100",
+            name="ck_crawler_category_percent",
+        ),
+        CheckConstraint(
+            "exploration_percent + category_percent <= 100",
+            name="ck_crawler_lane_percent_total",
+        ),
+        CheckConstraint(
             "auto_rotate_days BETWEEN 0 AND 365",
             name="ck_crawler_auto_rotate_days",
         ),
@@ -600,6 +609,7 @@ class CrawlerControl(Base):
     discovery_shard_offset: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     target_capacity: Mapped[int] = mapped_column(Integer, nullable=False)
     exploration_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    category_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     auto_rotate_days: Mapped[int] = mapped_column(Integer, nullable=False)
     last_rotation_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -622,6 +632,24 @@ class MonitoringTarget(Base):
             "last_planned_date",
         ),
         Index("ix_monitoring_target_lane", "source", "status", "lane"),
+        Index(
+            "ix_monitoring_target_category_priority",
+            "source",
+            "status",
+            "lane",
+            "category_priority_score",
+        ),
+        CheckConstraint(
+            "category_seen_days >= 0", name="ck_monitoring_category_seen_days_nonnegative"
+        ),
+        CheckConstraint(
+            "category_best_position IS NULL OR category_best_position BETWEEN 1 AND 100",
+            name="ck_monitoring_category_best_position",
+        ),
+        CheckConstraint(
+            "category_latest_position IS NULL OR category_latest_position BETWEEN 1 AND 100",
+            name="ck_monitoring_category_latest_position",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -647,6 +675,15 @@ class MonitoringTarget(Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retirement_reason: Mapped[str | None] = mapped_column(String(64))
+    category_source_listing_id: Mapped[str | None] = mapped_column(String(255))
+    category_keys: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    category_first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    category_last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    category_seen_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    category_best_position: Mapped[int | None] = mapped_column(Integer)
+    category_latest_position: Mapped[int | None] = mapped_column(Integer)
+    category_position_change: Mapped[int | None] = mapped_column(Integer)
+    category_priority_score: Mapped[int | None] = mapped_column(Integer)
 
 
 class FeeImportBatch(Base):

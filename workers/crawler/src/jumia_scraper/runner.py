@@ -40,6 +40,12 @@ class AutonomousCrawlResult:
     rotated_count: int
     invalid_retired_count: int
     replacement_count: int
+    category_candidate_count: int
+    category_active_count: int
+    category_activated_count: int
+    category_promoted_count: int
+    category_reactivated_count: int
+    category_retired_count: int
     run_id: str | None
     created_at: datetime
 
@@ -278,6 +284,7 @@ def run_autonomous_crawl(
     from jumia_scraper.autonomy import (
         claim_due_targets,
         maybe_auto_rotate,
+        reconcile_category_lane,
         reconcile_healthy_run_targets,
         release_claimed_targets,
         sync_control,
@@ -302,7 +309,22 @@ def run_autonomous_crawl(
             with Session(engine) as session:
                 control = sync_control(session, settings, now=now)
                 rotated_count = maybe_auto_rotate(session, control, now=now)
+                category_sync = reconcile_category_lane(
+                    session,
+                    control,
+                    now=now,
+                    lookback_days=settings.crawler_category_candidate_lookback_days,
+                )
                 session.commit()
+
+            category_candidate_count = category_sync.candidate_count
+            category_active_count = category_sync.active_count
+            category_activated_count = category_sync.activated_count
+            category_promoted_count = category_sync.promoted_count
+            category_reactivated_count = category_sync.reactivated_count
+            category_retired_count = (
+                category_sync.retired_category_count + category_sync.retired_other_count
+            )
 
             discovered_count += _fill_monitoring_deficit(
                 settings,
@@ -329,6 +351,12 @@ def run_autonomous_crawl(
                     rotated_count=rotated_count,
                     invalid_retired_count=0,
                     replacement_count=0,
+                    category_candidate_count=category_candidate_count,
+                    category_active_count=category_active_count,
+                    category_activated_count=category_activated_count,
+                    category_promoted_count=category_promoted_count,
+                    category_reactivated_count=category_reactivated_count,
+                    category_retired_count=category_retired_count,
                     run_id=None,
                     created_at=now,
                 )
@@ -363,14 +391,37 @@ def run_autonomous_crawl(
 
             replacement_count = 0
             if reconciliation.retired:
-                replacement_count = _fill_monitoring_deficit(
+                category_now = datetime.now(UTC)
+                with Session(engine) as session:
+                    control = sync_control(session, settings, now=category_now)
+                    category_replacement = reconcile_category_lane(
+                        session,
+                        control,
+                        now=category_now,
+                        lookback_days=settings.crawler_category_candidate_lookback_days,
+                    )
+                    session.commit()
+                category_candidate_count = category_replacement.candidate_count
+                category_active_count = category_replacement.active_count
+                category_activated_count += category_replacement.activated_count
+                category_promoted_count += category_replacement.promoted_count
+                category_reactivated_count += category_replacement.reactivated_count
+                category_retired_count += (
+                    category_replacement.retired_category_count
+                    + category_replacement.retired_other_count
+                )
+                category_filled_count = (
+                    category_replacement.activated_count + category_replacement.reactivated_count
+                )
+                sitemap_filled_count = _fill_monitoring_deficit(
                     settings,
                     engine,
                     temporary_root,
                     now=datetime.now(UTC),
                     phase="after-crawl",
                 )
-                discovered_count += replacement_count
+                replacement_count = category_filled_count + sitemap_filled_count
+                discovered_count += sitemap_filled_count
 
             return AutonomousCrawlResult(
                 status=result.status,
@@ -379,6 +430,12 @@ def run_autonomous_crawl(
                 rotated_count=rotated_count,
                 invalid_retired_count=reconciliation.retired,
                 replacement_count=replacement_count,
+                category_candidate_count=category_candidate_count,
+                category_active_count=category_active_count,
+                category_activated_count=category_activated_count,
+                category_promoted_count=category_promoted_count,
+                category_reactivated_count=category_reactivated_count,
+                category_retired_count=category_retired_count,
                 run_id=result.run_id,
                 created_at=result.created_at,
             )

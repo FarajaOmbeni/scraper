@@ -14,7 +14,8 @@ Keep the initial collector within all of these boundaries:
 
 - three sequential runs per day, each claiming at most 80 different due products;
 - five reviewed category page-1 requests once daily (and on an intentional manual dispatch);
-- a 240-product active cohort: 192 long-lived core targets and 48 rotating exploration targets;
+- a 240-product active cohort: 144 long-lived core, 48 rotating exploration and up to 48
+  category-derived targets (core temporarily uses any unfilled category slots);
 - one crawler job at a time, at 10 requests per minute;
 - less than 1,500 GitHub Actions minutes per month, preserving headroom below the private-repository
   allowance;
@@ -71,8 +72,8 @@ sitemap, stores the monitoring cohort in PostgreSQL and advances its durable sha
    Also confirm one `category_rank_snapshots` row per reviewed category and its child
    `category_rank_observations` after the manual dispatch.
 5. In R2, confirm that `artifacts/` and `backups/` contain new compressed objects.
-6. Run `market-crawler show-monitoring` against the hosted database and confirm the active core,
-   exploration and remaining-due counts.
+6. Run `market-crawler show-monitoring` against the hosted database and confirm the active
+   category/core/exploration, category-overlap and remaining-due counts.
 7. Enable GitHub email notifications for failed workflows.
 
 Every crawler execution also generates a persisted daily data-quality snapshot and writes its
@@ -91,12 +92,16 @@ a database backup. GitHub schedules may still begin late during busy periods; he
 by daily cohort coverage rather than an exact start minute.
 
 The first schedule and manual dispatches also run the separately gated category-position collector
-for the five committed reviewed categories. The later two schedules do not repeat it. See
-[`CATEGORY_RANKS.md`](CATEGORY_RANKS.md) before changing its seed or route boundary.
+for the five committed reviewed categories, then reconcile its products into the bounded category
+lane. Every autonomous product run reconciles the latest stored category history before claiming
+targets; category targets are claimed first. The later two schedules do not repeat category-page
+collection. See [`CATEGORY_RANKS.md`](CATEGORY_RANKS.md) before changing its seed or route boundary.
 
 ## 6. Cohort rotation and reset
 
-The default automatic rotation is 30 days and affects only the 20 percent exploration lane. Set
+The default automatic rotation is 30 days and affects only the 20 percent exploration lane. The
+separate 20 percent category lane is refreshed from the last seven days of stored category
+positions. Set
 `CRAWLER_AUTO_ROTATE_DAYS=0` in the workflow to disable it. Change the interval only after measuring
 whether 30 days provides enough review and price movement.
 
@@ -104,6 +109,7 @@ From a trusted local environment configured with the hosted `DATABASE_URL`:
 
 ```bash
 market-crawler show-monitoring
+market-crawler sync-category-cohort
 market-crawler reset-monitoring --scope exploration --dry-run
 market-crawler reset-monitoring --scope exploration --apply
 market-crawler reset-monitoring --scope all --apply
