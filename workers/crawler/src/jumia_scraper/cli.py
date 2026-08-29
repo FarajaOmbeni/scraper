@@ -55,7 +55,7 @@ def _data_quality_payload(report: DataQualityReport) -> dict[str, object]:
 def append_data_quality_summary(report: DataQualityReport, path: Path) -> None:
     metrics = report.metrics
     planned = int(metrics.get("planned_target_count", 0))
-    observed = int(metrics.get("distinct_listing_count", 0))
+    observed = int(metrics.get("observed_planned_target_count", 0))
     coverage = metrics.get("planned_coverage_rate")
     coverage_text = f"{float(coverage):.1%}" if coverage is not None else "n/a"
     cohort_coverage_value = metrics.get("cohort_coverage_rate")

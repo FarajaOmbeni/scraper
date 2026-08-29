@@ -19,7 +19,7 @@ from jumia_scraper.models import (
     RawArtifact,
 )
 
-QUALITY_REPORT_VERSION = "daily-quality-v1"
+QUALITY_REPORT_VERSION = "daily-quality-v2"
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
@@ -159,6 +159,14 @@ def generate_data_quality_report(
         )
         or 0
     )
+    active_target_urls = set(
+        session.scalars(
+            select(MonitoringTarget.canonical_url).where(
+                MonitoringTarget.source == SOURCE,
+                MonitoringTarget.status == MonitoringTargetStatus.ACTIVE,
+            )
+        ).all()
+    )
     planned_targets = int(
         session.scalar(
             select(func.count())
@@ -169,6 +177,14 @@ def generate_data_quality_report(
             )
         )
         or 0
+    )
+    planned_target_urls = set(
+        session.scalars(
+            select(MonitoringTarget.canonical_url).where(
+                MonitoringTarget.source == SOURCE,
+                MonitoringTarget.last_planned_date == report_date,
+            )
+        ).all()
     )
     failing_active = int(
         session.scalar(
@@ -215,6 +231,22 @@ def generate_data_quality_report(
     ).all()
     observation_count = len(observations)
     distinct_listing_count = len({observation.listing_id for observation in observations})
+    observed_target_urls = {observation.canonical_url for observation in observations}
+    observed_target_urls.update(
+        session.scalars(
+            select(RawArtifact.requested_url)
+            .join(
+                ListingObservation,
+                ListingObservation.raw_artifact_id == RawArtifact.id,
+            )
+            .where(
+                ListingObservation.source == SOURCE,
+                ListingObservation.observation_date == report_date,
+            )
+        ).all()
+    )
+    observed_planned_target_count = len(observed_target_urls & planned_target_urls)
+    observed_active_target_count = len(observed_target_urls & active_target_urls)
     duplicate_count = observation_count - len(
         {observation.observation_key for observation in observations}
     )
@@ -345,8 +377,8 @@ def generate_data_quality_report(
             daily_growth = max(0, database_size_bytes - previous_size) / elapsed_days
             projected_database_size = database_size_bytes + round(daily_growth * 30)
 
-    planned_coverage_rate = _ratio(distinct_listing_count, planned_targets)
-    cohort_coverage_rate = _ratio(distinct_listing_count, active_targets)
+    planned_coverage_rate = _ratio(observed_planned_target_count, planned_targets)
+    cohort_coverage_rate = _ratio(observed_active_target_count, active_targets)
     status, reasons = _quality_status(
         planned_count=planned_targets,
         planned_coverage_rate=planned_coverage_rate,
@@ -369,6 +401,8 @@ def generate_data_quality_report(
         "planned_target_count": planned_targets,
         "observation_count": observation_count,
         "distinct_listing_count": distinct_listing_count,
+        "observed_planned_target_count": observed_planned_target_count,
+        "observed_active_target_count": observed_active_target_count,
         "planned_coverage_rate": planned_coverage_rate,
         "cohort_coverage_rate": cohort_coverage_rate,
         "duplicate_observation_count": duplicate_count,

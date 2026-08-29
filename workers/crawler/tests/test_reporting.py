@@ -12,6 +12,9 @@ from jumia_scraper.models import (
     CrawlHealthStatus,
     CrawlRun,
     DataQualityReport,
+    MonitoringLane,
+    MonitoringTarget,
+    MonitoringTargetStatus,
     ParserFailure,
     RawArtifact,
 )
@@ -59,6 +62,7 @@ def test_daily_report_tracks_coverage_categories_quality_and_storage(
         ).model_copy(
             update={
                 "source_listing_id": f"REPORT-{index}",
+                "canonical_url": urls[index],
                 "category_path": category_path,
                 "brand": None if index == 2 else "Acme",
                 "stock_status": None if index == 2 else "instock",
@@ -104,6 +108,8 @@ def test_daily_report_tracks_coverage_categories_quality_and_storage(
     assert report.status == CrawlHealthStatus.DEGRADED
     assert report.metrics["planned_target_count"] == 4
     assert report.metrics["distinct_listing_count"] == 3
+    assert report.metrics["observed_planned_target_count"] == 3
+    assert report.metrics["observed_active_target_count"] == 3
     assert report.metrics["planned_coverage_rate"] == 0.75
     assert report.metrics["parser_failure_count"] == 1
     assert report.metrics["duplicate_observation_count"] == 0
@@ -125,6 +131,65 @@ def test_daily_report_tracks_coverage_categories_quality_and_storage(
     summary = summary_path.read_text()
     assert "Observed/planned: **3/4 (75.0%)**" in summary
     assert "Electronics: 2 observations" in summary
+
+
+def test_coverage_excludes_observed_targets_retired_during_rebalance(
+    session: Session,
+) -> None:
+    now = datetime(2026, 8, 28, 12, 0, tzinfo=UTC)
+    settings = CrawlerSettings(
+        crawler_target_capacity=2,
+        crawler_exploration_percent=0,
+        crawler_category_percent=0,
+    )
+    control = sync_control(session, settings, now=now)
+    urls = [f"https://www.jumia.co.ke/product-{number}.html" for number in range(3)]
+    activate_candidates(session, control, urls[:2], now=now)
+    claim_due_targets(session, planned_date=now.date(), limit=2)
+
+    run = CrawlRun(
+        source="jumia_ke",
+        run_type="daily",
+        scheduled_for=now,
+        parser_version="test-v1",
+    )
+    session.add(run)
+    session.flush()
+    body = (FIXTURES / "jumia_product.html").read_bytes()
+    for index, url in enumerate(urls[:2]):
+        parsed = parse_jumia_product(body, url, observed_at=now).model_copy(
+            update={
+                "source_listing_id": f"ROTATED-{index}",
+                "canonical_url": url,
+            }
+        )
+        persist_observation(session, parsed, run)
+
+    retired = session.query(MonitoringTarget).filter_by(canonical_url=urls[0]).one()
+    retired.status = MonitoringTargetStatus.RETIRED
+    retired.retired_at = now
+    retired.retirement_reason = "category_lane_rebalance"
+    replacement = MonitoringTarget(
+        source="jumia_ke",
+        canonical_url=urls[2],
+        lane=MonitoringLane.CORE,
+        status=MonitoringTargetStatus.ACTIVE,
+        discovered_at=now,
+        activated_at=now,
+        last_planned_date=now.date(),
+    )
+    session.add(replacement)
+    session.flush()
+
+    report = generate_data_quality_report(session, now=now)
+
+    assert report.metrics["distinct_listing_count"] == 2
+    assert report.metrics["planned_target_count"] == 3
+    assert report.metrics["observed_planned_target_count"] == 2
+    assert report.metrics["planned_coverage_rate"] == 0.6667
+    assert report.metrics["active_target_count"] == 2
+    assert report.metrics["observed_active_target_count"] == 1
+    assert report.metrics["cohort_coverage_rate"] == 0.5
 
 
 def test_data_quality_reports_are_append_only(session: Session) -> None:
