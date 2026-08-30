@@ -25,8 +25,17 @@ AUTOTHROTTLE_TARGET_CONCURRENCY = 0.5
 EXTENSIONS = {"jumia_scraper.health.CrawlHealthExtension": 500}
 
 RETRY_ENABLED = True
-RETRY_TIMES = 2
+RETRY_TIMES = _settings.crawler_retry_times
 RETRY_HTTP_CODES = [408, 429, 500, 502, 503, 504]
+RETRY_BACKOFF_BASE_SECONDS = _settings.crawler_retry_backoff_base_seconds
+RETRY_BACKOFF_MAX_SECONDS = _settings.crawler_retry_backoff_max_seconds
+CIRCUIT_BREAKER_FAILURE_THRESHOLD = _settings.crawler_circuit_breaker_failure_threshold
+CIRCUIT_BREAKER_HTTP_CODES = [403, *RETRY_HTTP_CODES]
+DOWNLOADER_MIDDLEWARES = {
+    "jumia_scraper.request_control.DomainCircuitBreakerMiddleware": 545,
+    "scrapy.downloadermiddlewares.retry.RetryMiddleware": None,
+    "jumia_scraper.request_control.ExponentialBackoffRetryMiddleware": 550,
+}
 
 USER_AGENT = (
     _settings.validated_user_agent()

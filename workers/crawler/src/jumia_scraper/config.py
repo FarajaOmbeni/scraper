@@ -27,6 +27,10 @@ class CrawlerSettings(BaseSettings):
     crawler_concurrent_requests_per_domain: int = Field(default=1, ge=1, le=4)
     crawler_download_timeout_seconds: int = Field(default=30, ge=5, le=120)
     crawler_download_maxsize_bytes: int = Field(default=5_000_000, ge=100_000, le=25_000_000)
+    crawler_retry_times: int = Field(default=2, ge=0, le=5)
+    crawler_retry_backoff_base_seconds: float = Field(default=5.0, ge=0.1, le=60)
+    crawler_retry_backoff_max_seconds: float = Field(default=60.0, ge=1, le=300)
+    crawler_circuit_breaker_failure_threshold: int = Field(default=3, ge=2, le=20)
     crawler_artifact_root: Path = Path(".local/artifacts")
     crawler_artifact_bucket: str = ""
     crawler_artifact_prefix: str = "artifacts"
@@ -74,6 +78,15 @@ class CrawlerSettings(BaseSettings):
         if total > 100:
             raise ValueError(
                 "CRAWLER_EXPLORATION_PERCENT plus CRAWLER_CATEGORY_PERCENT cannot exceed 100"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_retry_backoff(self) -> CrawlerSettings:
+        if self.crawler_retry_backoff_max_seconds < self.crawler_retry_backoff_base_seconds:
+            raise ValueError(
+                "CRAWLER_RETRY_BACKOFF_MAX_SECONDS cannot be less than "
+                "CRAWLER_RETRY_BACKOFF_BASE_SECONDS"
             )
         return self
 

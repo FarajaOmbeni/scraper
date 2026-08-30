@@ -8,6 +8,12 @@ on:
     - cron: "17 8 * * *"
     - cron: "17 16 * * *"
   workflow_dispatch:
+    inputs:
+      test_failure_alert:
+        description: "Fail safely before checkout to verify workflow-failure notifications"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: daily-marketplace-crawl
@@ -26,6 +32,10 @@ jobs:
       CRAWLER_LIVE_FETCH_ENABLED: "true"
       CRAWLER_REQUESTS_PER_MINUTE: "10"
       CRAWLER_CONCURRENT_REQUESTS_PER_DOMAIN: "1"
+      CRAWLER_RETRY_TIMES: "2"
+      CRAWLER_RETRY_BACKOFF_BASE_SECONDS: "5"
+      CRAWLER_RETRY_BACKOFF_MAX_SECONDS: "60"
+      CRAWLER_CIRCUIT_BREAKER_FAILURE_THRESHOLD: "3"
       CRAWLER_SCHEDULED_MAX_URLS: "80"
       CRAWLER_TARGET_CAPACITY: "240"
       CRAWLER_EXPLORATION_PERCENT: "20"
@@ -47,6 +57,12 @@ jobs:
       AWS_DEFAULT_REGION: auto
 
     steps:
+      - name: Controlled workflow-failure alert test
+        if: github.event_name == 'workflow_dispatch' && inputs.test_failure_alert
+        run: |
+          echo "CONTROLLED_WORKFLOW_FAILURE_ALERT_TEST"
+          exit 1
+
       - name: Check out source
         uses: actions/checkout@v4
 
@@ -81,12 +97,12 @@ jobs:
         run: market-crawler generate-features --backfill-days 2
 
       - name: Generate daily data quality report
-        if: always()
+        if: always() && !inputs.test_failure_alert
         continue-on-error: true
         run: market-crawler generate-data-quality --github-summary
 
       - name: Record run outcome
-        if: always()
+        if: always() && !inputs.test_failure_alert
         run: |
           {
             echo "## Daily marketplace crawl"
@@ -101,6 +117,7 @@ jobs:
   backup:
     if: >-
       always() &&
+      !inputs.test_failure_alert &&
       (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 0 * * *')
     needs: crawl
     runs-on: ubuntu-latest

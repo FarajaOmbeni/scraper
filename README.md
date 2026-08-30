@@ -105,6 +105,12 @@ Every product crawl stores a versioned `crawl_health_reports` row. Health evalua
 coverage, parser success, downloader/HTTP errors, pipeline errors and completeness changes against
 the previous healthy run. A critical run is marked `FAILED`; a degraded run is marked `PARTIAL`.
 
+Retryable responses and downloader failures have a bounded two-retry budget. Retries wait with a
+5-second, then 10-second exponential backoff. If three consecutive targets on one domain still end
+in a configured blocking, throttling or service failure after that budget, the domain circuit opens
+and closes the spider with an unhealthy result. A successful terminal response resets the streak;
+ordinary product `404`/`410` lifecycle outcomes do not count against the domain.
+
 Unhealthy reports are also written atomically beneath `.local/alerts` and logged with the
 `CRAWL_HEALTH_ALERT` marker. The near-free deployment exposes failures through GitHub Actions and
 email notifications; the later managed tier can route the same signal to dedicated alerting.
@@ -113,6 +119,16 @@ Inspect recent reports locally with:
 ```bash
 .venv/bin/market-crawler show-crawl-health --limit 10
 ```
+
+After the controlled failure notification has been confirmed by a recipient, audit the last seven
+complete observation dates with:
+
+```bash
+.venv/bin/market-crawler audit-reliability --alert-latency-minutes 5
+```
+
+The command is read-only and exits non-zero until all SCR-010 gates pass. It counts only runs tagged
+as GitHub `schedule` events, so manual dispatches cannot conceal a missed schedule.
 
 ## Daily data quality and category coverage
 

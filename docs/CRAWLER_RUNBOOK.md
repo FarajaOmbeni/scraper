@@ -30,6 +30,13 @@
 The log contains `CRAWL_HEALTH_ALERT` and its run ID, metrics and reason codes. Compare its field
 completeness and coverage with the previous healthy report.
 
+`DOMAIN_CIRCUIT_OPEN` means three consecutive targets exhausted their bounded retries with a
+blocking, throttling or service failure on the same domain. Do not immediately rerun it. Check the
+live robots policy and the response codes retained in the failed run, then wait for a marketplace
+recovery or correct the crawler fault before one manual replacement run. A successful response
+resets the circuit streak; product `404`/`410` outcomes are handled by target lifecycle rules and do
+not open the circuit.
+
 The health gate compares completeness regressions only for identity, title, category, currency and
 price. Brand, rating, review and stock completeness remain visible metrics but do not independently
 fail a run because their natural availability varies by category and cohort composition.
@@ -97,6 +104,22 @@ planned coverage below 95 percent. Raw R2 artifacts remain the evidence for pars
 
 A historical gap cannot be recreated as if it were observed on the missed date. After recovery,
 record the incident and replacement run time. Never backdate observations or manufacture snapshots.
+
+## Seven-day reliability review
+
+The first window begins only after the trigger-metadata, retry-backoff and circuit-breaker revision
+is deployed. Do not count earlier runs or manual dispatches. After seven full observation dates:
+
+```bash
+market-crawler audit-reliability \
+  --through YYYY-MM-DD \
+  --alert-latency-minutes MINUTES
+```
+
+The alert latency comes from the recipient of the safe `test_failure_alert` workflow dispatch; the
+database cannot infer email delivery. A `collecting` result means scheduled-run or daily-report
+evidence is still missing. A `failed` result means a completed gate is below its threshold. Do not
+start scoring/dashboard work until the command returns `passed`.
 
 ## Later AWS scale tier
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -59,6 +60,13 @@ class PostgresObservationPipeline:
         self._session.commit()
         if self._crawler is not None:
             self._crawler.stats.set_value("crawl/run_id", str(self._run.id))
+            self._crawler.stats.set_value(
+                "deployment/trigger_event",
+                os.environ.get("GITHUB_EVENT_NAME", "local"),
+            )
+            workflow_run_id = os.environ.get("GITHUB_RUN_ID")
+            if workflow_run_id:
+                self._crawler.stats.set_value("deployment/workflow_run_id", workflow_run_id)
             spider = self._crawler.spider
             start_urls: object = getattr(spider, "start_urls", []) if spider else []
             target_count = (

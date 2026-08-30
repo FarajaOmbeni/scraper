@@ -53,6 +53,18 @@ def test_request_rate_has_conservative_hard_limit() -> None:
         CrawlerSettings(crawler_requests_per_minute=61)
 
 
+def test_retry_controls_are_bounded_and_backoff_cap_follows_base() -> None:
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_retry_times=6)
+    with pytest.raises(ValidationError):
+        CrawlerSettings(crawler_circuit_breaker_failure_threshold=1)
+    with pytest.raises(ValidationError, match="BACKOFF_MAX_SECONDS"):
+        CrawlerSettings(
+            crawler_retry_backoff_base_seconds=30,
+            crawler_retry_backoff_max_seconds=10,
+        )
+
+
 def test_discovery_has_hard_safety_limits() -> None:
     with pytest.raises(ValidationError):
         CrawlerSettings(crawler_discovery_max_sitemaps=6)

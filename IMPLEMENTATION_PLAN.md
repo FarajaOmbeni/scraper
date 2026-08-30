@@ -7,6 +7,8 @@ Primary principle: begin accumulating compliant, append-only marketplace observa
 Current collector status:
 
 - Production non-root container and health-gated scheduled runner are implemented.
+- Retryable requests use bounded exponential backoff, and three consecutive terminal domain
+  failures open a fail-closed circuit instead of continuing through the cohort.
 - Autonomous sitemap discovery, durable monitoring targets and compressed response evidence support
   Supabase PostgreSQL and Cloudflare R2 without a manually maintained seed.
 - GitHub Actions runs three disjoint 80-product batches daily, covering a 240-product monitoring
@@ -265,18 +267,19 @@ Work:
   temporarily use unfilled category slots so daily capacity is not wasted.
 - [x] Add dry-run/apply reset commands for the exploration lane or complete active cohort.
 - [x] Create a compressed daily database backup in R2 with a documented 30-day lifecycle rule.
-- [ ] Add the required GitHub secrets and complete one successful manual workflow dispatch.
+- [x] Add the required GitHub secrets and complete one successful manual workflow dispatch.
 - [ ] Enable workflow-failure email notifications and verify a deliberately failed test alert.
-- [ ] Start at roughly 10–20 requests per minute per domain; change the limit only after reviewing error rates and policy.
-- [ ] Add exponential backoff, retry budgets and a domain-level circuit breaker.
+- [x] Start at roughly 10–20 requests per minute per domain; the hosted workflow currently uses 10.
+- [x] Add exponential backoff, retry budgets and a domain-level circuit breaker.
 - [x] Implement bounded sitemap discovery for the currently reviewed public sitemap route.
 - [x] Add category-aware cohort balancing from a seven-day DATA-001 lookback, claim its products
   first, retain explainable admission evidence and replace invalid/stale candidates without
   deleting history.
-- [ ] Reconcile discovered listings with known listings and record first/last seen dates.
-- [ ] Add compressed raw-response retention: all parse failures and changed structures, plus a sample of normal responses.
+- [x] Reconcile discovered listings with known listings and record first/last seen dates.
+- [x] Add compressed raw-response retention: all product responses are retained, with extended
+  retention metadata for parse failures.
 - [ ] Add a free external heartbeat only if GitHub's workflow notifications prove too slow or noisy.
-- [ ] Write a parser-breakage and failed-run recovery runbook.
+- [x] Write a parser-breakage and failed-run recovery runbook.
 - [ ] Monitor Jumia's robots file and stop affected routes when its policy changes.
 
 Exit gate:
@@ -352,8 +355,8 @@ Engineering work:
 - [x] Include return/cancellation allowance as an explicit scenario, not a hidden constant.
 - [x] Create 20 golden fee examples and property-based tests around boundary values and inverse
   calculations.
-- [x] Implement the `API-001` Self Authorization token exchange and read-only `/shops` diagnostic;
-  the founder's real Kenyan connection and scope checks remain open above.
+- [x] Implement the `API-001` Self Authorization token exchange and read-only `/shops` diagnostic,
+  and validate the founder's Kenyan shop, category, product/QC/price, stock and order reads.
 
 Exit gate:
 
@@ -666,8 +669,11 @@ Required runbooks:
 7. `SCR-007` — One permitted category/sitemap discovery adapter. **Implemented with bounded,
    structurally validated output and durable autonomous target selection.**
 8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
-9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented; secrets and first manual cloud run remain.**
-10. `SCR-010` — Seven-day reliability run and operational review.
+9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented and validated with a
+   successful manual cloud crawl, category-position run and R2 backup.**
+10. `SCR-010` — Seven-day reliability run and operational review. **In progress; the read-only
+    audit command is implemented, while the seven-day clock and recipient-confirmed alert test
+    remain elapsed-time/operator gates.**
 11. `DATA-001` — Rank observation model and permitted category-rank parser. **Implemented as
     immutable visible-category-position snapshots with strict route/grid validation and a
     health-gated once-daily hosted run.**
@@ -683,8 +689,10 @@ Required runbooks:
     risk assumptions, price-tier/source-version resolution and property-based boundary tests.**
 16. `API-001` — Real Jumia Kenya authentication spike. **Implemented and validated against the
     founder's active Kenyan shop using the documented OAuth Self Authorization flow.**
-17. `MVP-001` — Mobile-first research dashboard after the data reliability gate passes.
-18. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
+17. `SCORE-001` — Versioned category-normalized demand, margin-headroom, competition, freshness and
+    confidence components with explanations; implement after the data reliability gate passes.
+18. `MVP-001` — Mobile-first research dashboard after `SCORE-001` provides its required signals.
+19. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.
 

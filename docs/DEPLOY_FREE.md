@@ -75,6 +75,9 @@ sitemap, stores the monitoring cohort in PostgreSQL and advances its durable sha
 6. Run `market-crawler show-monitoring` against the hosted database and confirm the active
    category/core/exploration, category-overlap and remaining-due counts.
 7. Enable GitHub email notifications for failed workflows.
+8. Run a second manual dispatch with `test_failure_alert` enabled. It fails before checkout, makes
+   no marketplace or database request and skips the backup. Record when a recipient receives the
+   workflow-failure email; delivery must take no more than 30 minutes.
 
 Every crawler execution also generates a persisted daily data-quality snapshot and writes its
 coverage/category summary to the workflow page. The step is initially non-blocking: crawl-health
@@ -96,6 +99,20 @@ for the five committed reviewed categories, then reconcile its products into the
 lane. Every autonomous product run reconciles the latest stored category history before claiming
 targets; category targets are claimed first. The later two schedules do not repeat category-page
 collection. See [`CATEGORY_RANKS.md`](CATEGORY_RANKS.md) before changing its seed or route boundary.
+
+Each scheduled product run stores its GitHub trigger type and workflow run ID as non-secret health
+metadata. After seven complete dates, evaluate the reliability gate from a trusted environment
+configured with the hosted `DATABASE_URL`:
+
+```bash
+market-crawler audit-reliability --through YYYY-MM-DD --alert-latency-minutes MINUTES
+```
+
+Use the last fully completed observation date for `--through`. The command requires three recorded
+scheduled runs per day, at least 98 percent healthy scheduled runs, at least 95 percent final cohort
+coverage, freshness within 26 hours, at least 99 percent listing-ID and price completeness, no
+reported observation gap, and a confirmed alert latency no greater than 30 minutes. It exits `3`
+while the window is incomplete or a gate fails. Manual workflow dispatches are excluded.
 
 ## 6. Cohort rotation and reset
 
@@ -136,6 +153,9 @@ more likely to be mistaken for dead products.
 - Review GitHub Actions minutes, Supabase database size and R2 storage every Monday.
 - A failed workflow must remain failed; do not add automatic retry loops around robots denials,
   repeated rate limits or parser regressions.
+- Product requests use two bounded retries with exponential delays. Three consecutive terminal
+  blocking, throttling or service failures open the domain circuit and fail the crawl rather than
+  continuing through the cohort.
 - Never use GitHub workflow artifacts for raw marketplace responses or database dumps. Their short
   retention and quota make them the wrong data store.
 

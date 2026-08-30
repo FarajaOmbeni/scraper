@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -26,6 +26,7 @@ from jumia_scraper.pricing import (
     required_listing_price,
 )
 from jumia_scraper.rankings import load_reviewed_category_seed
+from jumia_scraper.reliability import audit_reliability_window, reliability_audit_payload
 from jumia_scraper.runner import (
     ScheduledCrawlError,
     run_autonomous_crawl,
@@ -116,6 +117,12 @@ def show_live_config() -> None:
                 "requests_per_minute": settings.crawler_requests_per_minute,
                 "concurrent_requests_per_domain": (settings.crawler_concurrent_requests_per_domain),
                 "download_timeout_seconds": settings.crawler_download_timeout_seconds,
+                "retry_times": settings.crawler_retry_times,
+                "retry_backoff_base_seconds": settings.crawler_retry_backoff_base_seconds,
+                "retry_backoff_max_seconds": settings.crawler_retry_backoff_max_seconds,
+                "circuit_breaker_failure_threshold": (
+                    settings.crawler_circuit_breaker_failure_threshold
+                ),
                 "scheduled_max_urls": settings.crawler_scheduled_max_urls,
                 "target_capacity": settings.crawler_target_capacity,
                 "exploration_percent": settings.crawler_exploration_percent,
@@ -663,3 +670,44 @@ def show_data_quality(
     finally:
         engine.dispose()
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+
+
+@app.command("audit-reliability")
+def audit_reliability(
+    through: Annotated[
+        str,
+        typer.Option(
+            help="Last complete UTC observation date in YYYY-MM-DD; defaults to yesterday."
+        ),
+    ] = "",
+    window_days: Annotated[int, typer.Option(min=1, max=30)] = 7,
+    alert_latency_minutes: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            help="Observed controlled-test email latency; omit until a recipient confirms it.",
+        ),
+    ] = None,
+) -> None:
+    """Evaluate the data-backed SCR-010 reliability gates without changing stored data."""
+    try:
+        through_date = (
+            date.fromisoformat(through) if through else datetime.now(UTC).date() - timedelta(days=1)
+        )
+    except ValueError as error:
+        raise typer.BadParameter("through must use YYYY-MM-DD", param_hint="--through") from error
+
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            audit = audit_reliability_window(
+                session,
+                through_date=through_date,
+                window_days=window_days,
+                alert_latency_minutes=alert_latency_minutes,
+            )
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(reliability_audit_payload(audit), indent=2, sort_keys=True))
+    if audit.status != "passed":
+        raise typer.Exit(code=3)

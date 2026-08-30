@@ -166,6 +166,8 @@ def test_spider_records_parse_error(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_pipeline_persists_and_closes_successfully(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("GITHUB_RUN_ID", "123456")
     database_path = tmp_path / "pipeline.sqlite3"
     database_url = f"sqlite+pysqlite:///{database_path}"
     engine: Engine = create_engine(database_url)
@@ -220,7 +222,11 @@ def test_pipeline_persists_and_closes_successfully(
         assert artifact.compressed_size < artifact.uncompressed_size
         assert gzip.decompress((tmp_path / "artifacts" / artifact.storage_key).read_bytes()) == body
         assert session.scalar(select(func.count()).select_from(ParserFailure)) == 0
-        assert session.scalar(select(CrawlRun.status)) == CrawlRunStatus.SUCCEEDED
+        run = session.scalar(select(CrawlRun))
+        assert run is not None
+        assert run.status == CrawlRunStatus.SUCCEEDED
+        assert run.stats["deployment/trigger_event"] == "schedule"
+        assert run.stats["deployment/workflow_run_id"] == "123456"
         health = session.scalar(select(CrawlHealthReport))
         assert health is not None
         assert health.status == CrawlHealthStatus.HEALTHY
