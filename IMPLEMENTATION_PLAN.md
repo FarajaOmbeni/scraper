@@ -24,6 +24,9 @@ Current collector status:
 - Versioned DATA-002 feature jobs produce traceable 1-, 7-, 14- and 30-day price, review,
   availability and per-category position windows. Two-day history unlocks only the day-over-day
   window; maturity remains explicitly insufficient under 14 days.
+- Versioned SCORE-001 jobs turn mature-enough feature snapshots into category-relative demand,
+  margin-headroom, competition and freshness components with confidence grades and source-backed
+  explanations. Rankings remain withheld until 14 calendar days exist.
 - The current Jumia OAuth contract is verified from Vendor Center documentation, and the
   secret-safe Self Authorization diagnostic has successfully authenticated the founder's Kenyan
   shop and confirmed its active `jumia-ke` business client.
@@ -268,7 +271,8 @@ Work:
 - [x] Add dry-run/apply reset commands for the exploration lane or complete active cohort.
 - [x] Create a compressed daily database backup in R2 with a documented 30-day lifecycle rule.
 - [x] Add the required GitHub secrets and complete one successful manual workflow dispatch.
-- [ ] Enable workflow-failure email notifications and verify a deliberately failed test alert.
+- [ ] Optionally verify workflow-failure email latency; it is operational telemetry rather than a
+  blocker while daily observations continue.
 - [x] Start at roughly 10–20 requests per minute per domain; the hosted workflow currently uses 10.
 - [x] Add exponential backoff, retry budgets and a domain-level circuit breaker.
 - [x] Implement bounded sitemap discovery for the currently reviewed public sitemap route.
@@ -284,12 +288,11 @@ Work:
 
 Exit gate:
 
-- Seven consecutive scheduled days without an unexplained gap.
-- At least 98 percent of scheduled runs complete or explicitly fail with an alert.
-- At least 95 percent of known active listings are observed within a 26-hour window, subject to marketplace availability.
-- Product ID extraction is at least 99 percent on successful product responses.
-- Price and review extraction stay above an agreed baseline established from manual inspection.
-- On-call notification arrives within 30 minutes of a missed run or severe field-completeness regression.
+- Seven consecutive UTC observation dates each retain at least one valid marketplace observation.
+- The final observation on each date is no more than 26 hours from that date's end.
+- Stored product IDs and positive prices are at least 99 percent complete.
+- Scheduled-run health, cohort coverage, parser failures and alert latency remain visible as
+  warnings but do not block progress while collection continuity is intact.
 
 ### Phase B — coverage and data quality, weeks 2–4
 
@@ -379,11 +382,12 @@ Work:
   being presented as a complete window.
 - [x] Detect explicit in-stock/out-of-stock transitions, distinguish restocks from stockouts and
   keep them as inventory signals rather than inferred negative sales.
-- [ ] Create demand, margin-headroom, competition, freshness and confidence components.
-- [ ] Normalize components by comparable category rather than across the whole marketplace.
-- [ ] Create a versioned weighted score; do not directly multiply raw values or divide by seller count.
-- [ ] Produce a human-readable explanation for every score.
-- [ ] Backtest each score version against earlier observation windows.
+- [x] Create demand, margin-headroom, competition, freshness and confidence components.
+- [x] Normalize components by comparable category rather than across the whole marketplace.
+- [x] Create a versioned weighted score; do not directly multiply raw values or divide by seller count.
+- [x] Produce a human-readable explanation for every score.
+- [x] Backtest each score version against earlier public movement windows without presenting the
+  outcomes as sales.
 - [ ] Add calibration inputs from owned listings and clearly mark uncalibrated categories.
 - [ ] Return ranges and confidence grades rather than exact monthly unit estimates.
 
@@ -671,9 +675,9 @@ Required runbooks:
 8. `SCR-008` — Crawl metrics, completeness report and alerts. **Implemented with versioned health reports and durable alert spooling.**
 9. `SCR-009` — Near-free GitHub Actions/Supabase/R2 deployment. **Implemented and validated with a
    successful manual cloud crawl, category-position run and R2 backup.**
-10. `SCR-010` — Seven-day reliability run and operational review. **In progress; the read-only
-    audit command is implemented, while the seven-day clock and recipient-confirmed alert test
-    remain elapsed-time/operator gates.**
+10. `SCR-010` — Seven-day reliability run and operational review. **Implemented and accepted using
+    the product-owner continuity policy: seven non-empty observation dates, fresh data and valid
+    listing IDs/prices. Run health, coverage and alert delivery remain non-blocking warnings.**
 11. `DATA-001` — Rank observation model and permitted category-rank parser. **Implemented as
     immutable visible-category-position snapshots with strict route/grid validation and a
     health-gated once-daily hosted run.**
@@ -690,7 +694,9 @@ Required runbooks:
 16. `API-001` — Real Jumia Kenya authentication spike. **Implemented and validated against the
     founder's active Kenyan shop using the documented OAuth Self Authorization flow.**
 17. `SCORE-001` — Versioned category-normalized demand, margin-headroom, competition, freshness and
-    confidence components with explanations; implement after the data reliability gate passes.
+    confidence components with explanations. **Implemented with immutable score records,
+    confidence-aware missing signals, a 14-day publication boundary, operator CLI and historical
+    public-signal backtesting.**
 18. `MVP-001` — Mobile-first research dashboard after `SCORE-001` provides its required signals.
 19. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 

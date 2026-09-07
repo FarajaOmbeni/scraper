@@ -108,6 +108,13 @@ class WindowFeatureStatus(StrEnum):
     MISSING_CURRENT = "missing_current"
 
 
+class ScoreConfidenceGrade(StrEnum):
+    INSUFFICIENT = "insufficient"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -159,6 +166,7 @@ class MarketplaceListing(Base):
         back_populates="listing"
     )
     feature_snapshots: Mapped[list[ListingFeatureSnapshot]] = relationship(back_populates="listing")
+    opportunity_scores: Mapped[list[OpportunityScore]] = relationship(back_populates="listing")
 
 
 class ListingObservation(Base):
@@ -355,6 +363,9 @@ class ListingFeatureSnapshot(Base):
     rank_windows: Mapped[list[CategoryRankWindowFeature]] = relationship(
         back_populates="snapshot", cascade="all, delete-orphan"
     )
+    opportunity_scores: Mapped[list[OpportunityScore]] = relationship(
+        back_populates="feature_snapshot"
+    )
 
 
 class ListingWindowFeature(Base):
@@ -459,6 +470,104 @@ class CategoryRankWindowFeature(Base):
     source_rank_observation_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
 
     snapshot: Mapped[ListingFeatureSnapshot] = relationship(back_populates="rank_windows")
+
+
+class OpportunityScore(Base):
+    """Immutable, explainable opportunity score derived from one feature snapshot."""
+
+    __tablename__ = "opportunity_scores"
+    __table_args__ = (
+        UniqueConstraint(
+            "source",
+            "listing_id",
+            "score_date",
+            "algorithm_version",
+            name="uq_opportunity_score_version_window",
+        ),
+        CheckConstraint(
+            "weighted_score_bps IS NULL OR weighted_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_weighted_score_bps",
+        ),
+        CheckConstraint(
+            "demand_score_bps IS NULL OR demand_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_demand_score_bps",
+        ),
+        CheckConstraint(
+            "margin_headroom_score_bps IS NULL OR margin_headroom_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_margin_score_bps",
+        ),
+        CheckConstraint(
+            "competition_score_bps IS NULL OR competition_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_competition_score_bps",
+        ),
+        CheckConstraint(
+            "freshness_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_freshness_score_bps",
+        ),
+        CheckConstraint(
+            "confidence_score_bps BETWEEN 0 AND 10000",
+            name="ck_opportunity_confidence_score_bps",
+        ),
+        CheckConstraint("category_sample_size > 0", name="ck_opportunity_category_sample"),
+        CheckConstraint(
+            "maximum_landed_cost_minor IS NULL OR maximum_landed_cost_minor >= 0",
+            name="ck_opportunity_maximum_cost_nonnegative",
+        ),
+        Index(
+            "ix_opportunity_source_date_score",
+            "source",
+            "score_date",
+            "publishable",
+            "weighted_score_bps",
+        ),
+        Index("ix_opportunity_category_date", "category_key", "score_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    listing_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("marketplace_listings.id"), nullable=False
+    )
+    feature_snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("listing_feature_snapshots.id"), nullable=False
+    )
+    source_listing_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    score_date: Mapped[date] = mapped_column(Date, nullable=False)
+    algorithm_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_sample_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    maturity: Mapped[FeatureMaturity] = mapped_column(
+        Enum(FeatureMaturity, native_enum=False), nullable=False
+    )
+    publishable: Mapped[bool] = mapped_column(nullable=False)
+    weighted_score_bps: Mapped[int | None] = mapped_column(Integer)
+    demand_score_bps: Mapped[int | None] = mapped_column(Integer)
+    margin_headroom_score_bps: Mapped[int | None] = mapped_column(Integer)
+    competition_score_bps: Mapped[int | None] = mapped_column(Integer)
+    freshness_score_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    confidence_score_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    confidence_grade: Mapped[ScoreConfidenceGrade] = mapped_column(
+        Enum(ScoreConfidenceGrade, native_enum=False), nullable=False
+    )
+    market_price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    maximum_landed_cost_minor: Mapped[int | None] = mapped_column(BigInteger)
+    target_margin_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    return_allowance_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    cancellation_allowance_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    component_inputs: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    explanations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    warnings: Mapped[list[dict[str, str]]] = mapped_column(JSON, nullable=False)
+    source_observation_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    listing: Mapped[MarketplaceListing] = relationship(back_populates="opportunity_scores")
+    feature_snapshot: Mapped[ListingFeatureSnapshot] = relationship(
+        back_populates="opportunity_scores"
+    )
 
 
 class RawArtifact(Base):
@@ -808,6 +917,8 @@ def prevent_category_rank_mutation(*_: object) -> None:
 @event.listens_for(ListingWindowFeature, "before_delete")
 @event.listens_for(CategoryRankWindowFeature, "before_update")
 @event.listens_for(CategoryRankWindowFeature, "before_delete")
+@event.listens_for(OpportunityScore, "before_update")
+@event.listens_for(OpportunityScore, "before_delete")
 def prevent_feature_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "derived features are append-only; compute a new algorithm version instead"

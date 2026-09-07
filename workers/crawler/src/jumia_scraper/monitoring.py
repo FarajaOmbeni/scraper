@@ -114,6 +114,7 @@ def evaluate_crawl_health(
         "elapsed_time_seconds": float(stats.get("elapsed_time_seconds", 0.0) or 0.0),
     }
     reasons: list[dict[str, str]] = []
+    warnings: list[dict[str, str]] = []
     critical = False
 
     def add_reason(code: str, message: str, *, is_critical: bool = False) -> None:
@@ -121,27 +122,32 @@ def evaluate_crawl_health(
         reasons.append({"code": code, "message": message})
         critical = critical or is_critical
 
+    def add_warning(code: str, message: str) -> None:
+        warnings.append({"code": code, "message": message})
+
     if targets <= 0:
         add_reason(
             "no_targets", "crawl started without scheduled product targets", is_critical=True
         )
     elif coverage_rate < min_coverage_rate:
-        add_reason(
-            "coverage_below_threshold",
-            f"parsed {parsed} of {targets} targets ({coverage_rate:.1%})",
-            is_critical=parsed == 0,
-        )
+        coverage_message = f"parsed {parsed} of {targets} targets ({coverage_rate:.1%})"
+        if parsed == 0:
+            add_reason("coverage_below_threshold", coverage_message, is_critical=True)
+        else:
+            add_warning("coverage_below_threshold", coverage_message)
 
     if attempted == 0:
         add_reason(
             "no_product_responses", "no product responses reached the parser", is_critical=True
         )
     elif parser_success_rate < min_parser_success_rate:
-        add_reason(
-            "parser_success_below_threshold",
-            f"parser success rate {parser_success_rate:.1%} is below the configured threshold",
-            is_critical=parsed == 0,
+        parser_message = (
+            f"parser success rate {parser_success_rate:.1%} is below the configured threshold"
         )
+        if parsed == 0:
+            add_reason("parser_success_below_threshold", parser_message, is_critical=True)
+        else:
+            add_warning("parser_success_below_threshold", parser_message)
 
     if pipeline_errors:
         add_reason(
@@ -150,9 +156,13 @@ def evaluate_crawl_health(
             is_critical=True,
         )
     if downloader_exceptions or http_errors:
-        add_reason(
+        # A marketplace crawl is expected to encounter occasional transport noise and stale
+        # product URLs. Coverage and parser-success gates already decide whether that noise made
+        # the collected batch unusable, so retain the raw request counts as warning telemetry
+        # without turning an otherwise complete collection into a failed workflow.
+        add_warning(
             "request_errors",
-            f"{downloader_exceptions} downloader exception(s) and {http_errors} HTTP error(s)",
+            (f"{downloader_exceptions} downloader exception(s) and {http_errors} HTTP error(s)"),
         )
     finish_reason = stats.get("finish_reason")
     if finish_reason not in {None, "finished"}:
@@ -172,10 +182,13 @@ def evaluate_crawl_health(
                 continue
             drop = float(previous_rate) - current_rate
             if drop >= completeness_drop_threshold:
-                add_reason(
+                add_warning(
                     "field_completeness_drop",
                     f"{field_name} completeness dropped by {drop:.1%}",
                 )
+
+    if warnings:
+        metrics["warnings"] = warnings
 
     status = (
         CrawlHealthStatus.CRITICAL

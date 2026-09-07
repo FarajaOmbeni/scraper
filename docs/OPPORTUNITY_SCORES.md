@@ -1,0 +1,64 @@
+# Explainable opportunity scores
+
+SCORE-001 converts immutable `rolling-features-v1` snapshots into immutable
+`opportunity-score-v1` records. Scores compare products only with observed listings in the same
+normalized category. They prioritize research; they do not claim measured sales or guaranteed
+profit.
+
+## Components
+
+- `demand_score_bps` combines non-negative review velocity and permitted visible-position movement,
+  then ranks that public movement signal within the comparable category.
+- `margin_headroom_score_bps` uses the versioned fee schedule, a 20 percent target margin, a 5
+  percent return allowance and a 2 percent cancellation allowance. It ranks the resulting maximum
+  landed-cost ratio within the category. When effective fee rules are unavailable, the component is
+  omitted and confidence falls.
+- `competition_score_bps` measures relative price competitiveness within the observed category.
+  Lower prices score higher; this is not a seller-count or market-saturation claim.
+- `freshness_score_bps` decays from the feature date when the latest observation is stale.
+- `confidence_score_bps` combines calendar history, feature-window coverage, available components
+  and category sample size. Missing evidence is never silently imputed as zero.
+
+Available components are combined with versioned weights: 35 percent demand, 30 percent margin
+headroom, 20 percent competition and 15 percent freshness. If a component is unavailable, remaining
+weights are normalized and the warning is retained. The weighted ranking is withheld entirely for
+listings with fewer than 14 calendar days of history.
+
+Each record retains the feature snapshot, observation identifiers, fee-rule identifiers, raw inputs,
+component explanations, maturity, confidence grade and warnings. Database and SQLAlchemy guards make
+the records append-only. A formula change must create a new algorithm version.
+
+## Operation
+
+Generate scores for the current feature date or safely recheck two dates:
+
+```bash
+market-crawler generate-scores
+market-crawler generate-scores --backfill-days 2
+```
+
+The hosted workflow generates scores after the final daily product batch, when the comparable
+category cohort is complete. A partially existing score set is rejected because adding later rows
+would change percentile normalization; formula or cohort corrections require a new algorithm
+version rather than mutating stored scores.
+
+Inspect publishable opportunities:
+
+```bash
+market-crawler show-opportunities --limit 50
+```
+
+Include withheld evidence during internal review:
+
+```bash
+market-crawler show-opportunities --include-insufficient
+```
+
+Compare an earlier score cohort with a later public-signal window:
+
+```bash
+market-crawler backtest-scores --cohort-date YYYY-MM-DD --horizon-days 7
+```
+
+The backtest reports review growth and visible-position improvement for the full cohort and top
+quartile. These are validation proxies, not units sold. Samples below 20 receive an explicit warning.

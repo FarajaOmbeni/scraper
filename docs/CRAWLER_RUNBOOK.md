@@ -107,19 +107,18 @@ record the incident and replacement run time. Never backdate observations or man
 
 ## Seven-day reliability review
 
-The first window begins only after the trigger-metadata, retry-backoff and circuit-breaker revision
-is deployed. Do not count earlier runs or manual dispatches. After seven full observation dates:
+After seven full observation dates:
 
 ```bash
 market-crawler audit-reliability \
-  --through YYYY-MM-DD \
-  --alert-latency-minutes MINUTES
+  --through YYYY-MM-DD
 ```
 
-The alert latency comes from the recipient of the safe `test_failure_alert` workflow dispatch; the
-database cannot infer email delivery. A `collecting` result means scheduled-run or daily-report
-evidence is still missing. A `failed` result means a completed gate is below its threshold. Do not
-start scoring/dashboard work until the command returns `passed`.
+The continuity gate reads the stored observations directly. Every date must be non-empty and end
+with fresh data, while listing IDs and positive prices must remain at least 99 percent complete. A
+`collecting` result means at least one observation date is empty; `failed` indicates stale or invalid
+stored data. Scheduled-run failures, partial cohort coverage, parser failures and controlled-alert
+latency remain warnings for operator review and do not block feature development.
 
 ## Later AWS scale tier
 

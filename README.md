@@ -120,15 +120,16 @@ Inspect recent reports locally with:
 .venv/bin/market-crawler show-crawl-health --limit 10
 ```
 
-After the controlled failure notification has been confirmed by a recipient, audit the last seven
-complete observation dates with:
+Audit the last seven complete observation dates with:
 
 ```bash
-.venv/bin/market-crawler audit-reliability --alert-latency-minutes 5
+.venv/bin/market-crawler audit-reliability
 ```
 
-The command is read-only and exits non-zero until all SCR-010 gates pass. It counts only runs tagged
-as GitHub `schedule` events, so manual dispatches cannot conceal a missed schedule.
+The command is read-only and passes when all seven dates contain stored observations, each date ends
+with data no more than 26 hours old, and listing IDs and positive prices are at least 99 percent
+complete. Scheduled-run health, cohort coverage, parser failures and optional alert-test latency are
+reported as warnings instead of blocking continued product development.
 
 ## Daily data quality and category coverage
 
@@ -144,6 +145,22 @@ Generate or inspect reports from a configured environment with:
 .venv/bin/market-crawler generate-data-quality --window-days 7
 .venv/bin/market-crawler show-data-quality --limit 5
 ```
+
+## Explainable opportunity scores
+
+SCORE-001 converts rolling features into immutable, category-relative components for public demand
+movement, margin headroom, price competition and freshness. Missing fee or rank evidence lowers
+confidence instead of becoming a zero. Records under 14 calendar days retain their evidence but are
+not publishable.
+
+```bash
+.venv/bin/market-crawler generate-scores --backfill-days 2
+.venv/bin/market-crawler show-opportunities --limit 25
+.venv/bin/market-crawler backtest-scores --cohort-date YYYY-MM-DD --horizon-days 7
+```
+
+See [`docs/OPPORTUNITY_SCORES.md`](docs/OPPORTUNITY_SCORES.md) for component semantics and safety
+boundaries.
 
 ## Database behavior
 

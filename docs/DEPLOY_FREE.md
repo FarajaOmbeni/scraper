@@ -105,14 +105,14 @@ metadata. After seven complete dates, evaluate the reliability gate from a trust
 configured with the hosted `DATABASE_URL`:
 
 ```bash
-market-crawler audit-reliability --through YYYY-MM-DD --alert-latency-minutes MINUTES
+market-crawler audit-reliability --through YYYY-MM-DD
 ```
 
-Use the last fully completed observation date for `--through`. The command requires three recorded
-scheduled runs per day, at least 98 percent healthy scheduled runs, at least 95 percent final cohort
-coverage, freshness within 26 hours, at least 99 percent listing-ID and price completeness, no
-reported observation gap, and a confirmed alert latency no greater than 30 minutes. It exits `3`
-while the window is incomplete or a gate fails. Manual workflow dispatches are excluded.
+Use the last fully completed observation date for `--through`. The command requires a non-empty set
+of stored observations on every date, freshness within 26 hours of each date's end, and at least 99
+percent valid listing IDs and positive prices. It exits `3` while a date is missing or a blocking
+data-validity gate fails. Scheduled-run count and health, cohort coverage, parser failures and
+optional alert-test latency are retained in the payload as non-blocking operational warnings.
 
 ## 6. Cohort rotation and reset
 

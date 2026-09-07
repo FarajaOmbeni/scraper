@@ -16,7 +16,12 @@ from jumia_scraper.db import build_engine
 from jumia_scraper.features import generate_features_for_date, observed_feature_dates
 from jumia_scraper.fees import FeeImportMetadata, import_fee_rules, load_fee_rule_csv
 from jumia_scraper.jumia_api import JumiaApiClient, JumiaApiError
-from jumia_scraper.models import CrawlerControl, CrawlHealthReport, DataQualityReport
+from jumia_scraper.models import (
+    CrawlerControl,
+    CrawlHealthReport,
+    DataQualityReport,
+    OpportunityScore,
+)
 from jumia_scraper.parser import parse_jumia_product
 from jumia_scraper.pricing import (
     RiskScenario,
@@ -32,6 +37,12 @@ from jumia_scraper.runner import (
     run_autonomous_crawl,
     run_category_rank_crawl,
     run_scheduled_crawl,
+)
+from jumia_scraper.scoring import (
+    SCORE_ALGORITHM_VERSION,
+    backtest_scores,
+    generate_scores_for_date,
+    observed_score_dates,
 )
 from jumia_scraper.seeds import load_reviewed_seed
 
@@ -50,6 +61,36 @@ def _data_quality_payload(report: DataQualityReport) -> dict[str, object]:
         "daily_observation_counts": report.daily_observation_counts,
         "reasons": report.reasons,
         "generated_at": report.generated_at.isoformat(),
+    }
+
+
+def _opportunity_score_payload(score: OpportunityScore) -> dict[str, object]:
+    return {
+        "id": str(score.id),
+        "source": score.source,
+        "source_listing_id": score.source_listing_id,
+        "score_date": score.score_date.isoformat(),
+        "algorithm_version": score.algorithm_version,
+        "category_key": score.category_key,
+        "category_name": score.category_name,
+        "category_sample_size": score.category_sample_size,
+        "maturity": score.maturity.value,
+        "publishable": score.publishable,
+        "weighted_score_bps": score.weighted_score_bps,
+        "components": {
+            "demand_score_bps": score.demand_score_bps,
+            "margin_headroom_score_bps": score.margin_headroom_score_bps,
+            "competition_score_bps": score.competition_score_bps,
+            "freshness_score_bps": score.freshness_score_bps,
+            "confidence_score_bps": score.confidence_score_bps,
+        },
+        "confidence_grade": score.confidence_grade.value,
+        "market_price_minor": score.market_price_minor,
+        "currency": score.currency,
+        "maximum_landed_cost_minor": score.maximum_landed_cost_minor,
+        "explanations": score.explanations,
+        "warnings": score.warnings,
+        "source_observation_ids": score.source_observation_ids,
     }
 
 
@@ -653,6 +694,137 @@ def generate_features(
     typer.echo(json.dumps(payload, default=str, indent=2, sort_keys=True))
 
 
+@app.command("generate-scores")
+def generate_scores(
+    as_of: Annotated[
+        str,
+        typer.Option(help="Latest score date in YYYY-MM-DD; defaults to the current UTC date."),
+    ] = "",
+    backfill_days: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            max=90,
+            help="Recheck feature dates in this range; existing score versions are unchanged.",
+        ),
+    ] = 1,
+) -> None:
+    """Generate explainable, category-relative opportunity scores."""
+    try:
+        as_of_date = date.fromisoformat(as_of) if as_of else datetime.now(UTC).date()
+    except ValueError as error:
+        raise typer.BadParameter("as-of must use YYYY-MM-DD", param_hint="--as-of") from error
+
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            dates = observed_score_dates(session, as_of=as_of_date, backfill_days=backfill_days)
+            results = [
+                generate_scores_for_date(session, score_date=score_date) for score_date in dates
+            ]
+            session.commit()
+    finally:
+        engine.dispose()
+    payload = {
+        "as_of": as_of_date.isoformat(),
+        "backfill_days": backfill_days,
+        "feature_dates_processed": len(results),
+        "eligible_listing_count": sum(result.eligible_listing_count for result in results),
+        "inserted_score_count": sum(result.inserted_score_count for result in results),
+        "unchanged_score_count": sum(result.unchanged_score_count for result in results),
+        "publishable_score_count": sum(result.publishable_score_count for result in results),
+        "insufficient_history_count": sum(result.insufficient_history_count for result in results),
+        "missing_margin_count": sum(result.missing_margin_count for result in results),
+        "algorithm_version": results[-1].algorithm_version if results else SCORE_ALGORITHM_VERSION,
+        "dates": [asdict(result) for result in results],
+    }
+    typer.echo(json.dumps(payload, default=str, indent=2, sort_keys=True))
+
+
+@app.command("show-opportunities")
+def show_opportunities(
+    as_of: Annotated[
+        str,
+        typer.Option(help="Score date in YYYY-MM-DD; defaults to the latest stored date."),
+    ] = "",
+    limit: Annotated[int, typer.Option(min=1, max=500)] = 50,
+    include_insufficient: Annotated[
+        bool,
+        typer.Option(help="Include records withheld because fewer than 14 history days exist."),
+    ] = False,
+) -> None:
+    """Display ranked opportunities and their source-backed explanations."""
+    try:
+        requested_date = date.fromisoformat(as_of) if as_of else None
+    except ValueError as error:
+        raise typer.BadParameter("as-of must use YYYY-MM-DD", param_hint="--as-of") from error
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            score_date = requested_date or session.scalar(
+                select(OpportunityScore.score_date)
+                .order_by(OpportunityScore.score_date.desc())
+                .limit(1)
+            )
+            if score_date is None:
+                scores: list[OpportunityScore] = []
+            else:
+                query = select(OpportunityScore).where(
+                    OpportunityScore.score_date == score_date,
+                    OpportunityScore.algorithm_version == SCORE_ALGORITHM_VERSION,
+                )
+                if not include_insufficient:
+                    query = query.where(OpportunityScore.publishable.is_(True))
+                scores = list(
+                    session.scalars(
+                        query.order_by(
+                            OpportunityScore.weighted_score_bps.desc().nullslast(),
+                            OpportunityScore.confidence_score_bps.desc(),
+                            OpportunityScore.source_listing_id,
+                        ).limit(limit)
+                    ).all()
+                )
+    finally:
+        engine.dispose()
+    typer.echo(
+        json.dumps(
+            {
+                "score_date": score_date.isoformat() if score_date is not None else None,
+                "algorithm_version": SCORE_ALGORITHM_VERSION,
+                "count": len(scores),
+                "scores": [_opportunity_score_payload(score) for score in scores],
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+
+
+@app.command("backtest-scores")
+def backtest_opportunity_scores(
+    cohort_date: Annotated[str, typer.Option(help="Earlier score date in YYYY-MM-DD")],
+    horizon_days: Annotated[int, typer.Option()] = 7,
+) -> None:
+    """Compare an earlier score cohort with later public movement signals."""
+    try:
+        parsed_cohort_date = date.fromisoformat(cohort_date)
+    except ValueError as error:
+        raise typer.BadParameter(
+            "cohort-date must use YYYY-MM-DD", param_hint="--cohort-date"
+        ) from error
+    engine = build_engine(get_settings().resolved_database_url)
+    try:
+        with Session(engine) as session:
+            result = backtest_scores(
+                session,
+                cohort_date=parsed_cohort_date,
+                horizon_days=horizon_days,
+            )
+    finally:
+        engine.dispose()
+    typer.echo(json.dumps(asdict(result), default=str, indent=2, sort_keys=True))
+
+
 @app.command("show-data-quality")
 def show_data_quality(
     limit: Annotated[int, typer.Option(min=1, max=100)] = 5,
@@ -685,11 +857,11 @@ def audit_reliability(
         float | None,
         typer.Option(
             min=0,
-            help="Observed controlled-test email latency; omit until a recipient confirms it.",
+            help="Optional alert-test latency retained as non-blocking operational telemetry.",
         ),
     ] = None,
 ) -> None:
-    """Evaluate the data-backed SCR-010 reliability gates without changing stored data."""
+    """Verify seven-day collection continuity without changing stored data."""
     try:
         through_date = (
             date.fromisoformat(through) if through else datetime.now(UTC).date() - timedelta(days=1)

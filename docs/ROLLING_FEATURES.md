@@ -1,8 +1,9 @@
 # Versioned rolling marketplace features
 
 DATA-002 converts append-only product and category-position observations into traceable derived
-signals. Version 1 is `rolling-features-v1`. It does not produce an Opportunity Score or estimated
-monthly sales; those require more history, fee inputs and a separately versioned scoring model.
+signals. Version 1 is `rolling-features-v1`. SCORE-001 consumes these features through the separate
+`opportunity-score-v1` contract documented in [`OPPORTUNITY_SCORES.md`](OPPORTUNITY_SCORES.md); no
+component is presented as exact monthly sales.
 
 ## What works with two days
 

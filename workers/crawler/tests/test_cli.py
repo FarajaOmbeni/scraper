@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import jumia_scraper.cli as cli_module
@@ -22,6 +22,7 @@ from jumia_scraper.models import (
     DataQualityReport,
 )
 from jumia_scraper.runner import ScheduledCrawlResult
+from jumia_scraper.scoring import ScoreBacktestResult, ScoreGenerationResult
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
@@ -81,6 +82,92 @@ def test_generate_features_backfills_observed_dates_and_reports_maturity(
     assert payload["rank_window_count"] == 8
     assert payload["insufficient_history_count"] == 4
     assert payload["algorithm_version"] == "rolling-features-v1"
+    engine.dispose()
+
+
+def test_generate_scores_backfills_feature_dates_and_reports_publishability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    processed_dates = [date(2026, 9, 9), date(2026, 9, 10)]
+
+    def return_engine(_url: str | None = None) -> Engine:
+        return engine
+
+    def score_dates(_session: Session, *, as_of: date, backfill_days: int) -> list[date]:
+        return processed_dates if as_of == date(2026, 9, 10) and backfill_days == 2 else []
+
+    monkeypatch.setattr(cli_module, "build_engine", return_engine)
+    monkeypatch.setattr(cli_module, "get_settings", CrawlerSettings)
+    monkeypatch.setattr(cli_module, "observed_score_dates", score_dates)
+
+    def generate(_session: Session, *, score_date: date, **_: int) -> ScoreGenerationResult:
+        return ScoreGenerationResult(
+            score_date=score_date,
+            eligible_listing_count=3,
+            inserted_score_count=3,
+            unchanged_score_count=0,
+            publishable_score_count=2,
+            insufficient_history_count=1,
+            missing_margin_count=1,
+        )
+
+    monkeypatch.setattr(cli_module, "generate_scores_for_date", generate)
+
+    result = CliRunner().invoke(
+        app,
+        ["generate-scores", "--as-of", "2026-09-10", "--backfill-days", "2"],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["feature_dates_processed"] == 2
+    assert payload["inserted_score_count"] == 6
+    assert payload["publishable_score_count"] == 4
+    assert payload["insufficient_history_count"] == 2
+    assert payload["missing_margin_count"] == 2
+    assert payload["algorithm_version"] == "opportunity-score-v1"
+    engine.dispose()
+
+
+def test_backtest_scores_command_outputs_traceable_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+
+    def return_engine(_url: str | None = None) -> Engine:
+        return engine
+
+    def backtest(_session: Session, *, cohort_date: date, horizon_days: int) -> ScoreBacktestResult:
+        return ScoreBacktestResult(
+            algorithm_version="opportunity-score-v1",
+            cohort_date=cohort_date,
+            outcome_date=cohort_date + timedelta(days=horizon_days),
+            horizon_days=horizon_days,
+            scored_listing_count=20,
+            outcome_listing_count=18,
+            top_group_count=5,
+            overall_average_review_growth=1.0,
+            top_average_review_growth=2.0,
+            overall_average_rank_improvement=None,
+            top_average_rank_improvement=None,
+            warnings=(),
+        )
+
+    monkeypatch.setattr(cli_module, "build_engine", return_engine)
+    monkeypatch.setattr(cli_module, "get_settings", CrawlerSettings)
+    monkeypatch.setattr(cli_module, "backtest_scores", backtest)
+
+    result = CliRunner().invoke(
+        app,
+        ["backtest-scores", "--cohort-date", "2026-09-01", "--horizon-days", "7"],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["cohort_date"] == "2026-09-01"
+    assert payload["outcome_date"] == "2026-09-08"
+    assert payload["top_average_review_growth"] == 2.0
     engine.dispose()
 
 

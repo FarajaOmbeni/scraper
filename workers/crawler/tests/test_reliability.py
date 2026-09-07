@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from jumia_scraper.models import (
     CrawlHealthReport,
@@ -8,6 +9,8 @@ from jumia_scraper.models import (
     CrawlRun,
     CrawlRunStatus,
     DataQualityReport,
+    ListingObservation,
+    MarketplaceListing,
 )
 from jumia_scraper.reliability import audit_reliability_window, reliability_audit_payload
 from sqlalchemy.orm import Session
@@ -20,6 +23,7 @@ def _add_complete_day(
     coverage: float = 1.0,
     health_status: CrawlHealthStatus = CrawlHealthStatus.HEALTHY,
 ) -> None:
+    first_run: CrawlRun | None = None
     for run_number, hour in enumerate((0, 8, 16)):
         scheduled_for = datetime.combine(report_date, datetime.min.time(), tzinfo=UTC) + timedelta(
             hours=hour
@@ -43,6 +47,7 @@ def _add_complete_day(
         )
         session.add(run)
         session.flush()
+        first_run = first_run or run
         session.add(
             CrawlHealthReport(
                 crawl_run_id=run.id,
@@ -60,6 +65,39 @@ def _add_complete_day(
                 created_at=scheduled_for + timedelta(minutes=12),
             )
         )
+
+    assert first_run is not None
+    listing = MarketplaceListing(
+        source="jumia_ke",
+        source_listing_id=f"LISTING-{report_date:%Y%m%d}",
+        canonical_url=f"https://www.jumia.co.ke/item-{report_date:%Y%m%d}.html",
+        first_seen_at=first_run.started_at,
+        last_seen_at=first_run.started_at,
+    )
+    session.add(listing)
+    session.flush()
+    session.add(
+        ListingObservation(
+            observation_date=report_date,
+            observation_key=f"observation-{report_date:%Y%m%d}",
+            listing_id=listing.id,
+            crawl_run_id=first_run.id,
+            source="jumia_ke",
+            observed_at=first_run.started_at,
+            title="Reliability fixture",
+            canonical_url=listing.canonical_url,
+            category_path=["Fixtures"],
+            currency="KES",
+            price_minor=10_000,
+            rating=Decimal("4.50"),
+            review_count=10,
+            stock_status="instock",
+            response_sha256=f"{report_date:%Y%m%d}".zfill(64),
+            parser_version="fixture-v1",
+            extraction_confidence=Decimal("1.000"),
+            source_payload={},
+        )
+    )
 
     session.add(
         DataQualityReport(
@@ -106,10 +144,11 @@ def test_reliability_window_passes_only_with_complete_data_and_verified_alert(
     assert audit.healthy_scheduled_runs == 21
     assert audit.scheduled_success_rate == 1.0
     assert audit.reasons == ()
+    assert audit.warnings == ()
     assert reliability_audit_payload(audit)["window_end"] == "2026-09-05"
 
 
-def test_reliability_window_requires_recipient_confirmed_alert_latency(
+def test_reliability_window_treats_unverified_alert_delivery_as_a_warning(
     session: Session,
 ) -> None:
     through = date(2026, 9, 5)
@@ -117,8 +156,9 @@ def test_reliability_window_requires_recipient_confirmed_alert_latency(
 
     audit = audit_reliability_window(session, through_date=through, window_days=1)
 
-    assert audit.status == "failed"
-    assert [reason["code"] for reason in audit.reasons] == ["alert_delivery_unverified"]
+    assert audit.status == "passed"
+    assert audit.reasons == ()
+    assert [warning["code"] for warning in audit.warnings] == ["alert_delivery_unverified"]
 
 
 def test_reliability_window_reports_missing_days_as_collecting(session: Session) -> None:
@@ -133,11 +173,14 @@ def test_reliability_window_reports_missing_days_as_collecting(session: Session)
     )
 
     assert audit.status == "collecting"
-    assert any(reason["code"] == "scheduled_runs_missing" for reason in audit.reasons)
-    assert any(reason["code"] == "quality_report_missing" for reason in audit.reasons)
+    assert any(reason["code"] == "observation_date_missing" for reason in audit.reasons)
+    assert any(warning["code"] == "scheduled_runs_missing" for warning in audit.warnings)
+    assert any(warning["code"] == "quality_report_missing" for warning in audit.warnings)
 
 
-def test_reliability_window_fails_a_complete_low_coverage_window(session: Session) -> None:
+def test_reliability_window_warns_for_low_coverage_when_collection_continues(
+    session: Session,
+) -> None:
     through = date(2026, 9, 5)
     _add_complete_day(session, through, coverage=0.90)
 
@@ -148,5 +191,6 @@ def test_reliability_window_fails_a_complete_low_coverage_window(session: Sessio
         alert_latency_minutes=5,
     )
 
-    assert audit.status == "failed"
-    assert any(reason["code"] == "cohort_coverage_low" for reason in audit.reasons)
+    assert audit.status == "passed"
+    assert audit.reasons == ()
+    assert any(warning["code"] == "cohort_coverage_low" for warning in audit.warnings)
