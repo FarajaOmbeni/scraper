@@ -31,7 +31,7 @@ from jumia_scraper.pricing import (
     maximum_buying_cost,
 )
 
-SCORE_ALGORITHM_VERSION = "opportunity-score-v1"
+SCORE_ALGORITHM_VERSION = "opportunity-score-v2"
 SOURCE = "jumia_ke"
 DEFAULT_TARGET_MARGIN_BPS = 2_000
 DEFAULT_RETURN_ALLOWANCE_BPS = 500
@@ -92,20 +92,23 @@ class _Candidate:
     margin_warning: str | None
 
 
-def _category_identity(path: object) -> tuple[str, str]:
+def score_category_identity(path: object) -> tuple[str, str]:
     category_name = "Uncategorized"
     if isinstance(path, list):
         first = next(
             (
                 item.strip()
                 for item in cast(list[object], path)
-                if isinstance(item, str) and item.strip()
+                if isinstance(item, str)
+                and item.strip()
+                and item.strip().casefold() not in {"home", "jumia"}
             ),
             None,
         )
         if first is not None:
             category_name = first
     category_key = re.sub(r"[^a-z0-9]+", "-", category_name.casefold()).strip("-")
+    category_key = {"fashion": "category-fashion-by-jumia"}.get(category_key, category_key)
     return category_key or "uncategorized", category_name
 
 
@@ -344,7 +347,7 @@ def generate_scores_for_date(
         or cancellation_allowance_bps != DEFAULT_CANCELLATION_ALLOWANCE_BPS
     ):
         raise ValueError(
-            "opportunity-score-v1 uses fixed target-margin and risk assumptions; "
+            "opportunity-score-v2 uses fixed target-margin and risk assumptions; "
             "change the algorithm version before changing them"
         )
     risk = RiskScenario(return_allowance_bps, cancellation_allowance_bps)
@@ -405,9 +408,13 @@ def generate_scores_for_date(
         observation = current_by_listing.get(snapshot.listing_id)
         if observation is None:
             continue
-        category_key, category_name = _category_identity(observation.category_path)
         listing_window = _preferred_listing_window(snapshot.windows)
         rank_window = _preferred_rank_window(snapshot.rank_windows)
+        if rank_window is not None:
+            category_key = rank_window.category_key
+            category_name = rank_window.category_name
+        else:
+            category_key, category_name = score_category_identity(observation.category_path)
         maximum_cost: int | None = None
         margin_raw: float | None = None
         fee_rule_ids: tuple[str, ...] = ()

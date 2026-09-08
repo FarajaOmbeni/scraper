@@ -1,9 +1,14 @@
 # Explainable opportunity scores
 
 SCORE-001 converts immutable `rolling-features-v1` snapshots into immutable
-`opportunity-score-v1` records. Scores compare products only with observed listings in the same
+`opportunity-score-v2` records. Scores compare products only with observed listings in the same
 normalized category. They prioritize research; they do not claim measured sales or guaranteed
 profit.
+
+Version 2 aligns score categories with the reviewed market keys used by onboarding. It prefers an
+observed category-rank surface when one exists; otherwise it skips generic storefront breadcrumbs
+such as `Home` and normalizes the first meaningful product category. Version 1 rows remain immutable
+and auditable but are not selected once a version 2 row exists for the same listing and score date.
 
 ## Components
 

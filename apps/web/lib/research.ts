@@ -1,0 +1,103 @@
+export type ScoreExplanation = {
+  component?: string;
+  reason?: string;
+  message?: string;
+  summary?: string;
+  value?: number | string | null;
+};
+
+export type ScoreWarning = {
+  code?: string;
+  message?: string;
+};
+
+export type Opportunity = {
+  opportunity_score_id: string;
+  listing_id: string;
+  source_listing_id: string;
+  title: string;
+  canonical_url: string;
+  score_date: string;
+  category_key: string;
+  category_name: string;
+  category_sample_size: number;
+  weighted_score_bps: number;
+  demand_score_bps: number | null;
+  margin_headroom_score_bps: number | null;
+  competition_score_bps: number | null;
+  freshness_score_bps: number;
+  confidence_score_bps: number;
+  confidence_grade: string;
+  market_price_minor: number;
+  currency: string;
+  maximum_landed_cost_minor: number | null;
+  target_margin_bps: number;
+  price_min_minor: number | null;
+  price_max_minor: number | null;
+  price_change_bps: number | null;
+  review_growth_delta: number | null;
+  coverage_bps: number | null;
+  latest_observed_at: string;
+  latest_review_count: number | null;
+  latest_rating: number | null;
+  latest_stock_status: string | null;
+  explanations: ScoreExplanation[];
+  warnings: ScoreWarning[];
+  saved: boolean;
+};
+
+export type HistoryPoint = {
+  observation_date: string;
+  observed_at: string;
+  price_minor: number;
+  currency: string;
+  review_count: number | null;
+  rating: number | null;
+  stock_status: string | null;
+  category_position: number | null;
+  extraction_confidence: number;
+};
+
+export function formatMoney(valueMinor: number | null, currency: string): string {
+  if (valueMinor === null) {
+    return "Not available";
+  }
+  return new Intl.NumberFormat("en-KE", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+  }).format(valueMinor / 100);
+}
+
+export function formatScore(valueBps: number | null): string {
+  return valueBps === null ? "—" : `${Math.round(valueBps / 100)}%`;
+}
+
+export function sentenceCase(value: string | null): string {
+  if (!value) {
+    return "Unknown";
+  }
+  const spaced = value.toLowerCase().replaceAll("_", " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export function relativeFreshness(timestamp: string, now = Date.now()): string {
+  const elapsedHours = Math.max(0, (now - new Date(timestamp).getTime()) / 3_600_000);
+  if (elapsedHours < 1) {
+    return "Observed this hour";
+  }
+  if (elapsedHours < 24) {
+    return `Observed ${Math.floor(elapsedHours)}h ago`;
+  }
+  const days = Math.floor(elapsedHours / 24);
+  return `Observed ${days}d ago`;
+}
+
+export function explanationText(explanation: ScoreExplanation): string {
+  return (
+    explanation.summary ??
+    explanation.message ??
+    explanation.reason ??
+    "This signal contributed to the score."
+  );
+}

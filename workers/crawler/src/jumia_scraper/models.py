@@ -115,6 +115,19 @@ class ScoreConfidenceGrade(StrEnum):
     HIGH = "high"
 
 
+class TenantMemberRole(StrEnum):
+    OWNER = "owner"
+    MEMBER = "member"
+
+
+class SourcingStatus(StrEnum):
+    SAVED = "saved"
+    EVALUATING = "evaluating"
+    SOURCING = "sourcing"
+    PURCHASED = "purchased"
+    DISMISSED = "dismissed"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -568,6 +581,126 @@ class OpportunityScore(Base):
     feature_snapshot: Mapped[ListingFeatureSnapshot] = relationship(
         back_populates="opportunity_scores"
     )
+    saved_opportunities: Mapped[list[SavedOpportunity]] = relationship(
+        back_populates="opportunity_score"
+    )
+
+
+class AppTenant(Base):
+    """Seller workspace isolated from every other customer workspace."""
+
+    __tablename__ = "app_tenants"
+    __table_args__ = (
+        CheckConstraint("slug = lower(slug)", name="ck_app_tenant_slug_lowercase"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_app_tenant_name_nonempty"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    members: Mapped[list[TenantMember]] = relationship(
+        back_populates="tenant", cascade="all, delete-orphan"
+    )
+    category_preferences: Mapped[list[TenantCategoryPreference]] = relationship(
+        back_populates="tenant", cascade="all, delete-orphan"
+    )
+    saved_opportunities: Mapped[list[SavedOpportunity]] = relationship(
+        back_populates="tenant", cascade="all, delete-orphan"
+    )
+
+
+class TenantMember(Base):
+    """Supabase Auth user membership in a seller workspace."""
+
+    __tablename__ = "tenant_members"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_tenant_member_identity"),
+        CheckConstraint("role IN ('OWNER', 'MEMBER')", name="ck_tenant_member_role"),
+        Index("ix_tenant_member_user", "user_id", "tenant_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("app_tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    role: Mapped[TenantMemberRole] = mapped_column(
+        Enum(TenantMemberRole, native_enum=False), nullable=False
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    tenant: Mapped[AppTenant] = relationship(back_populates="members")
+
+
+class TenantCategoryPreference(Base):
+    """Category selected for a tenant's research experience."""
+
+    __tablename__ = "tenant_category_preferences"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "category_key", name="uq_tenant_category_preference"),
+        CheckConstraint("length(trim(category_key)) > 0", name="ck_tenant_category_key_nonempty"),
+        Index("ix_tenant_category_preference_tenant", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("app_tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    category_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    tenant: Mapped[AppTenant] = relationship(back_populates="category_preferences")
+
+
+class SavedOpportunity(Base):
+    """Tenant-owned workflow state tied to an exact immutable recommendation."""
+
+    __tablename__ = "saved_opportunities"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "opportunity_score_id", name="uq_tenant_saved_opportunity"),
+        CheckConstraint(
+            "landed_cost_minor IS NULL OR landed_cost_minor >= 0",
+            name="ck_saved_opportunity_landed_cost_nonnegative",
+        ),
+        CheckConstraint(
+            "status IN ('SAVED', 'EVALUATING', 'SOURCING', 'PURCHASED', 'DISMISSED')",
+            name="ck_saved_opportunity_status",
+        ),
+        Index("ix_saved_opportunity_tenant_status", "tenant_id", "status", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("app_tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    opportunity_score_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("opportunity_scores.id"), nullable=False
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    status: Mapped[SourcingStatus] = mapped_column(
+        Enum(SourcingStatus, native_enum=False), nullable=False, default=SourcingStatus.SAVED
+    )
+    landed_cost_minor: Mapped[int | None] = mapped_column(BigInteger)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    tenant: Mapped[AppTenant] = relationship(back_populates="saved_opportunities")
+    opportunity_score: Mapped[OpportunityScore] = relationship(back_populates="saved_opportunities")
 
 
 class RawArtifact(Base):

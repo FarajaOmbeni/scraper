@@ -114,7 +114,27 @@ percent valid listing IDs and positive prices. It exits `3` while a date is miss
 data-validity gate fails. Scheduled-run count and health, cohort coverage, parser failures and
 optional alert-test latency are retained in the payload as non-blocking operational warnings.
 
-## 6. Cohort rotation and reset
+## 6. Deploy the MVP web shell
+
+The `apps/web` Next.js application exports static files and talks directly to Supabase with the
+publishable browser key. In Cloudflare Pages:
+
+1. Connect this repository and keep the repository root as the build root.
+2. Use `npm ci --prefix apps/web && npm run build --prefix apps/web` as the build command.
+3. Use `apps/web/out` as the output directory and Node.js 22 as the runtime.
+4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as build variables.
+5. Set the Supabase Auth site URL to the deployed origin and add
+   `https://your-domain.example/auth/callback/` to its redirect allow-list.
+6. Confirm migrations `20260908_0012` and `20260908_0013` have run before onboarding a user.
+
+Create one real Auth test user, complete onboarding, then repeat the isolation check in
+[`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the
+publishable key; a service-role key in Pages variables or generated assets is a release blocker.
+After onboarding, the research desk should either show tenant-filtered publishable opportunities or
+the explicit collection/preparing state. A direct browser query to `opportunity_scores` or the raw
+observation tables must be denied; the two research RPCs are the browser read boundary.
+
+## 7. Cohort rotation and reset
 
 The default automatic rotation is 30 days and affects only the 20 percent exploration lane. The
 separate 20 percent category lane is refreshed from the last seven days of stored category
@@ -146,7 +166,7 @@ Invalid targets are handled automatically after a run passes the global crawl-he
 Keep the threshold at three initially. Lowering it increases churn and makes isolated parser issues
 more likely to be mistaken for dead products.
 
-## 7. Cost and failure guardrails
+## 8. Cost and failure guardrails
 
 - Keep paid AWS resources unprovisioned during this stage.
 - Leave provider auto-upgrades and paid overages disabled where supported.
@@ -159,7 +179,7 @@ more likely to be mistaken for dead products.
 - Never use GitHub workflow artifacts for raw marketplace responses or database dumps. Their short
   retention and quota make them the wrong data store.
 
-## 8. When this deployment has outgrown the free tier
+## 9. When this deployment has outgrown the free tier
 
 Scale because a measured threshold was crossed, not because a calendar date arrived:
 

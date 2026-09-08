@@ -10,6 +10,7 @@ The full delivery roadmap is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
 ## Prerequisites
 
 - Python 3.12–3.14
+- Node.js 22
 - Docker with Compose
 
 ## Local setup
@@ -21,6 +22,20 @@ make db-up
 make migrate
 make verify
 ```
+
+`make install` also installs the pinned dependencies for the Next.js web application in `apps/web`.
+To run the current MVP shell, configure its public Supabase values and start the development server:
+
+```bash
+cp apps/web/.env.example apps/web/.env.local
+npm run dev --prefix apps/web
+```
+
+The working product name in this first shell is **SokoScope**. The app uses passwordless Supabase
+Auth, creates an RLS-isolated seller workspace, lets the seller select the five reviewed research
+categories, and presents publishable opportunities with their price history and score evidence.
+`npm run build --prefix apps/web` creates a static `apps/web/out` deployment for Cloudflare Pages.
+Never put a Supabase service-role key in the web environment.
 
 Parse the bundled offline fixture:
 
@@ -161,6 +176,19 @@ not publishable.
 
 See [`docs/OPPORTUNITY_SCORES.md`](docs/OPPORTUNITY_SCORES.md) for component semantics and safety
 boundaries.
+
+The customer dashboard reads those results through tenant-scoped RPCs rather than granting the
+browser access to shared crawler tables. See
+[`docs/RESEARCH_DASHBOARD.md`](docs/RESEARCH_DASHBOARD.md) for the returned evidence and security
+contract.
+
+## MVP tenant foundation
+
+Seller-owned category preferences, saved opportunities, landed-cost inputs and sourcing status use
+Supabase Auth identities with PostgreSQL row-level security. An authenticated bootstrap RPC creates
+the seller workspace without trusting a client-supplied user ID, and every saved item retains the
+exact immutable recommendation that caused it. See
+[`docs/MVP_TENANCY.md`](docs/MVP_TENANCY.md) for the security boundary and deployment check.
 
 ## Database behavior
 

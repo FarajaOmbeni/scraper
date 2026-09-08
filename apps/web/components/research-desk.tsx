@@ -1,0 +1,493 @@
+"use client";
+
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { RESEARCH_CATEGORIES } from "@/lib/categories";
+import {
+  explanationText,
+  formatMoney,
+  formatScore,
+  relativeFreshness,
+  sentenceCase,
+  type HistoryPoint,
+  type Opportunity,
+} from "@/lib/research";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
+
+type Workspace = {
+  id: string;
+  name: string;
+  slug: string;
+  role: "OWNER" | "MEMBER";
+};
+
+type Preference = {
+  category_key: string;
+  category_name: string;
+};
+
+type ResearchDeskProps = {
+  workspace: Workspace;
+  preferences: Preference[];
+  session: Session;
+};
+
+type LoadState = "loading" | "ready" | "error";
+
+async function loadOpportunities(client: SupabaseClient, tenantId: string) {
+  const result = await client.rpc("list_tenant_opportunities", {
+    selected_tenant_id: tenantId,
+    result_limit: 60,
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  return (result.data ?? []) as Opportunity[];
+}
+
+function ScoreRing({ value }: { value: number }) {
+  const percent = Math.round(value / 100);
+  return (
+    <span className="score-ring" style={{ "--score": `${percent * 3.6}deg` } as React.CSSProperties}>
+      <strong>{percent}</strong>
+      <small>/ 100</small>
+    </span>
+  );
+}
+
+function HistoryPlot({ points, currency }: { points: HistoryPoint[]; currency: string }) {
+  const prices = points.map((point) => point.price_minor);
+  const minimum = Math.min(...prices);
+  const maximum = Math.max(...prices);
+  const range = Math.max(maximum - minimum, 1);
+  const path = points
+    .map((point, index) => {
+      const x = points.length === 1 ? 50 : (index / (points.length - 1)) * 100;
+      const y = 82 - ((point.price_minor - minimum) / range) * 64;
+      return `${index === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    })
+    .join(" ");
+
+  if (points.length === 0) {
+    return <p className="history-missing">No daily observations were returned for this window.</p>;
+  }
+
+  return (
+    <div className="history-plot">
+      <div className="plot-labels">
+        <span>{formatMoney(maximum, currency)}</span>
+        <span>{formatMoney(minimum, currency)}</span>
+      </div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Daily price history">
+        <line x1="0" y1="18" x2="100" y2="18" />
+        <line x1="0" y1="50" x2="100" y2="50" />
+        <line x1="0" y1="82" x2="100" y2="82" />
+        <path d={path} />
+        {points.map((point, index) => {
+          const x = points.length === 1 ? 50 : (index / (points.length - 1)) * 100;
+          const y = 82 - ((point.price_minor - minimum) / range) * 64;
+          return <circle key={point.observed_at} cx={x} cy={y} r="1.5" />;
+        })}
+      </svg>
+      <div className="plot-dates">
+        <span>{points[0]?.observation_date}</span>
+        <span>{points.at(-1)?.observation_date}</span>
+      </div>
+    </div>
+  );
+}
+
+function OpportunityDetail({
+  opportunity,
+  workspace,
+  session,
+  onClose,
+  onSavedChange,
+}: {
+  opportunity: Opportunity;
+  workspace: Workspace;
+  session: Session;
+  onClose: () => void;
+  onSavedChange: (scoreId: string, saved: boolean) => void;
+}) {
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [historyState, setHistoryState] = useState<LoadState>("loading");
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [actionError, setActionError] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    const client = getSupabaseBrowserClient();
+    void client
+      .rpc("get_tenant_opportunity_history", {
+        selected_tenant_id: workspace.id,
+        selected_score_id: opportunity.opportunity_score_id,
+      })
+      .then((result) => {
+        if (!active) return;
+        if (result.error) {
+          setActionError(result.error.message);
+          setHistoryState("error");
+          return;
+        }
+        setHistory((result.data ?? []) as HistoryPoint[]);
+        setHistoryState("ready");
+      });
+    return () => {
+      active = false;
+    };
+  }, [opportunity.opportunity_score_id, workspace.id]);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [onClose]);
+
+  async function toggleSaved() {
+    setSaveBusy(true);
+    setActionError(undefined);
+    const client = getSupabaseBrowserClient();
+    const result = opportunity.saved
+      ? await client
+          .from("saved_opportunities")
+          .delete()
+          .eq("tenant_id", workspace.id)
+          .eq("opportunity_score_id", opportunity.opportunity_score_id)
+      : await client.from("saved_opportunities").insert({
+          tenant_id: workspace.id,
+          opportunity_score_id: opportunity.opportunity_score_id,
+          created_by: session.user.id,
+          status: "SAVED",
+        });
+    if (result.error) {
+      setActionError(result.error.message);
+    } else {
+      onSavedChange(opportunity.opportunity_score_id, !opportunity.saved);
+    }
+    setSaveBusy(false);
+  }
+
+  const firstPoint = history[0];
+  const lastPoint = history.at(-1);
+  const reviewChange =
+    firstPoint?.review_count != null && lastPoint?.review_count != null
+      ? lastPoint.review_count - firstPoint.review_count
+      : null;
+
+  return (
+    <div className="detail-scrim" role="presentation" onMouseDown={onClose}>
+      <aside
+        className="detail-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="detail-topline">
+          <span>{opportunity.category_name}</span>
+          <button type="button" onClick={onClose} aria-label="Close product history">
+            Close ×
+          </button>
+        </div>
+        <div className="detail-title-row">
+          <div>
+            <p className="kicker">Evidence file / {opportunity.score_date}</p>
+            <h2 id="detail-title">{opportunity.title}</h2>
+          </div>
+          <ScoreRing value={opportunity.weighted_score_bps} />
+        </div>
+
+        <section className="price-ledger" aria-label="Price and buying-cost summary">
+          <div>
+            <span>Observed market price</span>
+            <strong>{formatMoney(opportunity.market_price_minor, opportunity.currency)}</strong>
+          </div>
+          <div>
+            <span>14-day range</span>
+            <strong>
+              {opportunity.price_min_minor === null || opportunity.price_max_minor === null
+                ? "Range unavailable"
+                : `${formatMoney(opportunity.price_min_minor, opportunity.currency)} — ${formatMoney(opportunity.price_max_minor, opportunity.currency)}`}
+            </strong>
+          </div>
+          <div className="acid-cell">
+            <span>Maximum landed cost</span>
+            <strong>
+              {formatMoney(opportunity.maximum_landed_cost_minor, opportunity.currency)}
+            </strong>
+            <small>At {formatScore(opportunity.target_margin_bps)} target margin</small>
+          </div>
+        </section>
+
+        <section className="history-section">
+          <div className="detail-section-heading">
+            <div>
+              <p className="kicker">Product history</p>
+              <h3>Daily price trail</h3>
+            </div>
+            <span>{history.length} observed days</span>
+          </div>
+          {historyState === "loading" ? (
+            <div className="history-loading" aria-live="polite">Reading daily observations…</div>
+          ) : (
+            <HistoryPlot points={history} currency={opportunity.currency} />
+          )}
+          <div className="history-facts">
+            <div><span>Review movement</span><strong>{reviewChange === null ? "—" : `${reviewChange >= 0 ? "+" : ""}${reviewChange}`}</strong></div>
+            <div><span>Latest category position</span><strong>{lastPoint?.category_position ? `#${lastPoint.category_position}` : "—"}</strong></div>
+            <div><span>Latest stock signal</span><strong>{sentenceCase(lastPoint?.stock_status ?? null)}</strong></div>
+          </div>
+        </section>
+
+        <section className="score-breakdown">
+          <div className="detail-section-heading">
+            <div>
+              <p className="kicker">Why it ranks</p>
+              <h3>Signal breakdown</h3>
+            </div>
+            <span>{sentenceCase(opportunity.confidence_grade)} confidence</span>
+          </div>
+          <div className="component-grid">
+            {[
+              ["Demand", opportunity.demand_score_bps],
+              ["Margin headroom", opportunity.margin_headroom_score_bps],
+              ["Competition", opportunity.competition_score_bps],
+              ["Freshness", opportunity.freshness_score_bps],
+            ].map(([label, value]) => (
+              <div key={String(label)}>
+                <span>{label}</span>
+                <strong>{formatScore(value as number | null)}</strong>
+                <i style={{ width: value === null ? "0%" : `${Number(value) / 100}%` }} />
+              </div>
+            ))}
+          </div>
+          {opportunity.explanations.length > 0 ? (
+            <ul className="explanation-list">
+              {opportunity.explanations.slice(0, 4).map((explanation, index) => (
+                <li key={`${explanation.component ?? "signal"}-${index}`}>
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <p>{explanationText(explanation)}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+
+        {opportunity.warnings.length > 0 ? (
+          <div className="warning-note">
+            <strong>Read before sourcing</strong>
+            <p>{opportunity.warnings.map((warning) => warning.message).filter(Boolean).join(" ")}</p>
+          </div>
+        ) : null}
+        {actionError ? <p className="form-error detail-error">{actionError}</p> : null}
+
+        <div className="detail-actions">
+          <a href={opportunity.canonical_url} target="_blank" rel="noreferrer">
+            View source ↗
+          </a>
+          <button type="button" disabled={saveBusy} onClick={toggleSaved}>
+            {saveBusy ? "Updating…" : opportunity.saved ? "Saved ✓" : "Save opportunity"}
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function PreparingState({ preferences }: { preferences: Preference[] }) {
+  const categoryMap = new Map(RESEARCH_CATEGORIES.map((category) => [category.key, category]));
+  return (
+    <section className="preparing-state">
+      <div className="preparing-visual" aria-hidden="true">
+        <span>14</span>
+        <i /><i /><i /><i /><i /><i /><i />
+      </div>
+      <div>
+        <p className="kicker">Shortlist preparing</p>
+        <h2>Good signals need a little history.</h2>
+        <p>
+          Collection is active. Products appear here automatically only after a complete 14-day
+          evidence window and a verified fee rule make the recommendation safe to publish.
+        </p>
+        <div className="preparing-categories">
+          {preferences.map((preference) => (
+            <span key={preference.category_key}>
+              <i className={categoryMap.get(preference.category_key)?.accent} />
+              {preference.category_name}
+            </span>
+          ))}
+        </div>
+        <small>No action is required. Keep this page bookmarked and check back after the next daily run.</small>
+      </div>
+    </section>
+  );
+}
+
+export function ResearchDesk({ workspace, preferences, session }: ResearchDeskProps) {
+  const [items, setItems] = useState<Opportunity[]>([]);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [loadError, setLoadError] = useState<string>();
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [selected, setSelected] = useState<Opportunity>();
+
+  const refresh = useCallback(async () => {
+    setLoadState("loading");
+    setLoadError(undefined);
+    try {
+      setItems(await loadOpportunities(getSupabaseBrowserClient(), workspace.id));
+      setLoadState("ready");
+    } catch (caught) {
+      setLoadError(caught instanceof Error ? caught.message : "The shortlist could not be read.");
+      setLoadState("error");
+    }
+  }, [workspace.id]);
+
+  useEffect(() => {
+    let active = true;
+    void loadOpportunities(getSupabaseBrowserClient(), workspace.id)
+      .then((opportunities) => {
+        if (!active) return;
+        setItems(opportunities);
+        setLoadState("ready");
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        setLoadError(caught instanceof Error ? caught.message : "The shortlist could not be read.");
+        setLoadState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspace.id]);
+
+  const visibleItems = useMemo(
+    () =>
+      activeCategory === "all"
+        ? items
+        : items.filter((item) => item.category_key === activeCategory),
+    [activeCategory, items],
+  );
+  const savedCount = items.filter((item) => item.saved).length;
+
+  function updateSaved(scoreId: string, saved: boolean) {
+    setItems((current) =>
+      current.map((item) =>
+        item.opportunity_score_id === scoreId ? { ...item, saved } : item,
+      ),
+    );
+    setSelected((current) =>
+      current?.opportunity_score_id === scoreId ? { ...current, saved } : current,
+    );
+  }
+
+  return (
+    <main className="research-shell">
+      <section className="research-heading">
+        <div>
+          <p className="kicker">{workspace.name} / market desk</p>
+          <h1>Products worth a closer look.</h1>
+          <p>Ranked evidence for sourcing decisions—not estimated sales or guaranteed outcomes.</p>
+        </div>
+        <div className="desk-stamp">
+          <span>{items.length.toString().padStart(2, "0")}</span>
+          <p>publishable<br />signals</p>
+          <small>{savedCount} saved</small>
+        </div>
+      </section>
+
+      <nav className="category-filter" aria-label="Filter shortlist by market">
+        <button
+          type="button"
+          className={activeCategory === "all" ? "active" : ""}
+          onClick={() => setActiveCategory("all")}
+        >
+          All markets <span>{items.length}</span>
+        </button>
+        {preferences.map((preference) => (
+          <button
+            type="button"
+            key={preference.category_key}
+            className={activeCategory === preference.category_key ? "active" : ""}
+            onClick={() => setActiveCategory(preference.category_key)}
+          >
+            {preference.category_name}
+            <span>{items.filter((item) => item.category_key === preference.category_key).length}</span>
+          </button>
+        ))}
+      </nav>
+
+      {loadState === "loading" ? (
+        <section className="shortlist-loading" aria-live="polite">
+          <span /><span /><span />
+          <p>Reading the latest evidence…</p>
+        </section>
+      ) : null}
+      {loadState === "error" ? (
+        <section className="desk-error">
+          <p className="kicker">Shortlist unavailable</p>
+          <h2>The evidence desk could not be opened.</h2>
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void refresh()}>Try again</button>
+        </section>
+      ) : null}
+      {loadState === "ready" && items.length === 0 ? (
+        <PreparingState preferences={preferences} />
+      ) : null}
+      {loadState === "ready" && items.length > 0 ? (
+        <section className="shortlist" aria-label="Opportunity shortlist">
+          <div className="shortlist-labels" aria-hidden="true">
+            <span>Rank / product</span><span>Market evidence</span><span>Score</span>
+          </div>
+          {visibleItems.map((opportunity, index) => (
+            <article className="opportunity-card" key={opportunity.opportunity_score_id}>
+              <button className="opportunity-open" type="button" onClick={() => setSelected(opportunity)}>
+                <span className="opportunity-rank">{String(index + 1).padStart(2, "0")}</span>
+                <span className="opportunity-copy">
+                  <small>{opportunity.category_name}</small>
+                  <strong>{opportunity.title}</strong>
+                  <em>{relativeFreshness(opportunity.latest_observed_at)} · {sentenceCase(opportunity.confidence_grade)} confidence</em>
+                </span>
+                <span className="opportunity-market">
+                  <small>Observed price</small>
+                  <strong>{formatMoney(opportunity.market_price_minor, opportunity.currency)}</strong>
+                  <em>{opportunity.review_growth_delta === null ? "Review movement unavailable" : `+${opportunity.review_growth_delta} reviews / 14d`}</em>
+                </span>
+                <ScoreRing value={opportunity.weighted_score_bps} />
+              </button>
+              <button
+                className={`quick-save ${opportunity.saved ? "saved" : ""}`}
+                type="button"
+                aria-label={opportunity.saved ? "Opportunity saved" : "Open opportunity to save"}
+                onClick={() => setSelected(opportunity)}
+              >
+                {opportunity.saved ? "★" : "☆"}
+              </button>
+            </article>
+          ))}
+          {visibleItems.length === 0 ? (
+            <p className="filtered-empty">No publishable signals in this market yet. The other market tabs may have evidence ready.</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {selected ? (
+        <OpportunityDetail
+          opportunity={selected}
+          workspace={workspace}
+          session={session}
+          onClose={() => setSelected(undefined)}
+          onSavedChange={updateSaved}
+        />
+      ) : null}
+    </main>
+  );
+}

@@ -1,5 +1,7 @@
 .DS_Store
-.env
+.env*
+!.env.example
+!**/.env.example
 .venv/
 .pytest_cache/
 .ruff_cache/
@@ -14,6 +16,12 @@ build/
 .mypy_cache/
 .pyright/
 .local/
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+apps/web/next-env.d.ts
 .terraform/
 *.tfstate
 *.tfstate.*

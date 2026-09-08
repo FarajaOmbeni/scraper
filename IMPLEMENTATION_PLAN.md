@@ -34,6 +34,11 @@ Current collector status:
   stock and orders. No marketplace write capability has been exercised.
 - The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
   Cloudflare Pages/Workers and Supabase Auth.
+- The first MVP-001 foundation now models seller workspaces, memberships, category preferences and
+  saved-opportunity workflow state. Supabase JWT identity, an authenticated bootstrap RPC and
+  PostgreSQL RLS isolate all seller-owned rows. A mobile-first static Next.js app implements
+  passwordless sign-in, five-category onboarding, a publishable opportunity shortlist and an
+  evidence-rich product-history view.
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
   implemented but is a later scale-up path. Its schedule defaults to disabled.
 - Image-based product search is not part of the product. A product selected from a recommendation
@@ -414,10 +419,15 @@ Objectives:
 
 Work:
 
-- [ ] Implement Supabase Auth, row-level-security policies and tenant-aware PostgreSQL records.
-- [ ] Build mobile-first category onboarding.
-- [ ] Build opportunity shortlist and product-history views.
-- [ ] Show market price range, component scores, data freshness and confidence.
+- [x] Implement Supabase Auth, row-level-security policies and tenant-aware PostgreSQL records.
+  The passwordless PKCE browser flow uses only the publishable key; JWT-derived identity, a safe
+  bootstrap RPC and RLS protect tenant-owned rows.
+- [x] Build mobile-first category onboarding with all five reviewed markets as an editable,
+  low-friction default and an honest collection state while scores mature.
+- [x] Build opportunity shortlist and product-history views through tenant-scoped authenticated
+  RPCs that return only the latest publishable score version for selected markets.
+- [x] Show market price range, component scores, data freshness and confidence, with an explicit
+  preparing state while no recommendation has crossed the publication boundary.
 - [ ] Build target-margin and maximum-buy-cost scenarios.
 - [ ] Let users enter actual landed cost and compare price scenarios.
 - [ ] Store saved opportunities and sourcing status.
@@ -698,6 +708,9 @@ Required runbooks:
     confidence-aware missing signals, a 14-day publication boundary, operator CLI and historical
     public-signal backtesting.**
 18. `MVP-001` — Mobile-first research dashboard after `SCORE-001` provides its required signals.
+    **In progress: tenant-owned records have RLS isolation, while the static Next.js app now
+    provides passwordless Supabase Auth, mobile-first category onboarding and authenticated
+    shortlist/history views. Pricing scenarios and the downstream sourcing workflow remain.**
 19. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.

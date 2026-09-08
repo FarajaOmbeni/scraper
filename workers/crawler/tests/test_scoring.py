@@ -24,6 +24,7 @@ from jumia_scraper.scoring import (
     backtest_scores,
     generate_scores_for_date,
     observed_score_dates,
+    score_category_identity,
 )
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -31,6 +32,20 @@ from sqlalchemy.orm import Session
 
 def _at(day: date) -> datetime:
     return datetime.combine(day, time(hour=9), tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (["Home", "Phones & Tablets", "Smartphones"], ("phones-tablets", "Phones & Tablets")),
+        (["Home", "Fashion", "Women"], ("category-fashion-by-jumia", "Fashion")),
+        (["Jumia", "Electronics"], ("electronics", "Electronics")),
+    ],
+)
+def test_category_identity_skips_storefront_breadcrumbs(
+    path: list[str], expected: tuple[str, str]
+) -> None:
+    assert score_category_identity(path) == expected
 
 
 def _add_fee_rules(session: Session, *, effective_from: date) -> None:
@@ -112,7 +127,7 @@ def _add_listings(
                     observed_at=_at(observed_date),
                     title=f"Score fixture {listing_number}",
                     canonical_url=listing.canonical_url,
-                    category_path=["Phones & Tablets"],
+                    category_path=["Home", "Phones & Tablets"],
                     currency="KES",
                     price_minor=100_000 + listing_number * 50_000,
                     rating=Decimal("4.50"),
@@ -149,7 +164,7 @@ def _add_future_observations(
                     observed_at=_at(observed_date),
                     title=f"Score fixture {listing_number}",
                     canonical_url=listing.canonical_url,
-                    category_path=["Phones & Tablets"],
+                    category_path=["Home", "Phones & Tablets"],
                     currency="KES",
                     price_minor=100_000 + listing_number * 50_000,
                     rating=Decimal("4.50"),
