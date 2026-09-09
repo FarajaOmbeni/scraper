@@ -61,6 +61,11 @@ The same record stores an optional working landed cost and sourcing notes. Statu
 optimistically with pending controls and revert on a database error; every confirmed update refreshes
 the row's `updated_at` timestamp.
 
+The listing handoff calls `start_tenant_listing_project` with the tenant and saved-opportunity IDs.
+Its returned project displays both the workspace and immutable recommendation references before any
+image is accepted. The handoff contract is documented in
+[`LISTING_IDENTITY.md`](LISTING_IDENTITY.md).
+
 The buying-cost panel calls `calculate_tenant_buying_scenario` with the same tenant and score IDs.
 The supplier-quote form then calls `compare_tenant_landed_cost` to project profit at the score's
 14-day low, observed price and 14-day high. See

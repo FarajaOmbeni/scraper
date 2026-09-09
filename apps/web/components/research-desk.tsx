@@ -15,6 +15,7 @@ import {
   type BuyingScenario,
   type HistoryPoint,
   type LandedCostScenario,
+  type ListingProject,
   type Opportunity,
   type SavedOpportunityWorkflow,
   type SourcingStatus,
@@ -506,6 +507,10 @@ function OpportunityDetail({
   const [notesDraft, setNotesDraft] = useState("");
   const [workflowMessage, setWorkflowMessage] = useState<string>();
   const [workflowError, setWorkflowError] = useState<string>();
+  const [listingProject, setListingProject] = useState<ListingProject | null>();
+  const [projectState, setProjectState] = useState<LoadState>("loading");
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectError, setProjectError] = useState<string>();
   const [saveBusy, setSaveBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
 
@@ -526,6 +531,39 @@ function OpportunityDetail({
         }
         setHistory((result.data ?? []) as HistoryPoint[]);
         setHistoryState("ready");
+      });
+    return () => {
+      active = false;
+    };
+  }, [opportunity.opportunity_score_id, workspace.id]);
+
+  useEffect(() => {
+    let active = true;
+    void getSupabaseBrowserClient()
+      .from("listing_projects")
+      .select(
+        "id,tenant_id,saved_opportunity_id,opportunity_score_id,status,created_at,updated_at",
+      )
+      .eq("tenant_id", workspace.id)
+      .eq("opportunity_score_id", opportunity.opportunity_score_id)
+      .maybeSingle()
+      .then((result) => {
+        if (!active) return;
+        if (result.error) {
+          setProjectError(result.error.message);
+          setProjectState("error");
+          return;
+        }
+        const row = result.data;
+        setListingProject(
+          row
+            ? ({
+                ...row,
+                listing_project_id: row.id,
+              } as ListingProject)
+            : null,
+        );
+        setProjectState("ready");
       });
     return () => {
       active = false;
@@ -581,7 +619,7 @@ function OpportunityDetail({
     if (
       workflow
       && !window.confirm(
-        "Remove this tracked opportunity? Its landed cost, notes and sourcing status will be deleted.",
+        `Remove this tracked opportunity? Its landed cost, notes, sourcing status${listingProject ? " and listing workspace" : ""} will be deleted.`,
       )
     ) {
       return;
@@ -618,6 +656,7 @@ function OpportunityDetail({
       if (!savedWorkflow) {
         setLandedCostDraft("");
         setNotesDraft("");
+        setListingProject(null);
       }
       onSavedChange(
         opportunity.opportunity_score_id,
@@ -626,6 +665,23 @@ function OpportunityDetail({
       );
     }
     setSaveBusy(false);
+  }
+
+  async function startListingProject() {
+    if (!workflow || projectBusy) return;
+    setProjectBusy(true);
+    setProjectError(undefined);
+    const result = await getSupabaseBrowserClient().rpc("start_tenant_listing_project", {
+      selected_tenant_id: workspace.id,
+      selected_saved_opportunity_id: workflow.id,
+    });
+    if (result.error || !result.data?.[0]) {
+      setProjectError(result.error?.message ?? "The listing workspace could not be started.");
+    } else {
+      setListingProject(result.data[0] as ListingProject);
+      setProjectState("ready");
+    }
+    setProjectBusy(false);
   }
 
   async function updateSourcingStatus(status: SourcingStatus) {
@@ -873,6 +929,53 @@ function OpportunityDetail({
               </footer>
               {workflowMessage ? <p className="workflow-message" role="status">{workflowMessage}</p> : null}
               {workflowError ? <p className="workflow-error" role="alert">{workflowError}</p> : null}
+            </div>
+          ) : null}
+          {workflowState === "ready" && workflow ? (
+            <div className={`listing-handoff ${listingProject ? "started" : ""}`}>
+              <div className="identity-seal" aria-hidden="true">ID</div>
+              <div className="listing-handoff-copy">
+                <div>
+                  <p className="kicker">Listing handoff</p>
+                  <h4>{listingProject ? "Product identity locked." : "Carry this product forward."}</h4>
+                </div>
+                <p>
+                  {listingProject
+                    ? "Every image and listing draft created next will belong to this workspace and its original recommendation."
+                    : "Start one listing workspace from this tracked decision. The recommendation—not the photo—will remain the product identity."}
+                </p>
+                <ol className="identity-chain" aria-label="Recommendation identity chain">
+                  <li className="complete"><span>01</span><strong>Recommendation</strong><small>Locked</small></li>
+                  <li className="complete"><span>02</span><strong>Sourcing</strong><small>Linked</small></li>
+                  <li className={listingProject ? "current" : ""}><span>03</span><strong>Images</strong><small>Next</small></li>
+                  <li><span>04</span><strong>Listing</strong><small>Follows</small></li>
+                </ol>
+                {projectState === "loading" ? (
+                  <p className="project-feedback" aria-live="polite">Checking for a listing workspace…</p>
+                ) : null}
+                {projectState === "ready" && !listingProject ? (
+                  <button
+                    className="start-listing-button"
+                    type="button"
+                    disabled={projectBusy || workflow.status === "DISMISSED"}
+                    onClick={() => void startListingProject()}
+                  >
+                    {projectBusy
+                      ? "Locking identity…"
+                      : workflow.status === "DISMISSED"
+                        ? "Restore before continuing"
+                        : "Start listing workspace"}
+                  </button>
+                ) : null}
+                {listingProject ? (
+                  <div className="project-identity">
+                    <div><span>Workspace</span><strong>{listingProject.listing_project_id.slice(0, 8)}…</strong></div>
+                    <div><span>Recommendation</span><strong>{listingProject.opportunity_score_id.slice(0, 8)}…</strong></div>
+                    <div><span>Status</span><strong>{sentenceCase(listingProject.status)}</strong></div>
+                  </div>
+                ) : null}
+                {projectError ? <p className="workflow-error" role="alert">{projectError}</p> : null}
+              </div>
             </div>
           ) : null}
         </section>

@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -126,6 +127,14 @@ class SourcingStatus(StrEnum):
     SOURCING = "sourcing"
     PURCHASED = "purchased"
     DISMISSED = "dismissed"
+
+
+class ListingProjectStatus(StrEnum):
+    STARTED = "started"
+    IMAGING = "imaging"
+    DRAFTING = "drafting"
+    READY = "ready"
+    EXPORTED = "exported"
 
 
 class CrawlRun(Base):
@@ -668,6 +677,12 @@ class SavedOpportunity(Base):
     __tablename__ = "saved_opportunities"
     __table_args__ = (
         UniqueConstraint("tenant_id", "opportunity_score_id", name="uq_tenant_saved_opportunity"),
+        UniqueConstraint(
+            "tenant_id",
+            "id",
+            "opportunity_score_id",
+            name="uq_saved_opportunity_identity_chain",
+        ),
         CheckConstraint(
             "landed_cost_minor IS NULL OR landed_cost_minor >= 0",
             name="ck_saved_opportunity_landed_cost_nonnegative",
@@ -701,6 +716,49 @@ class SavedOpportunity(Base):
 
     tenant: Mapped[AppTenant] = relationship(back_populates="saved_opportunities")
     opportunity_score: Mapped[OpportunityScore] = relationship(back_populates="saved_opportunities")
+
+
+class ListingProject(Base):
+    """Immutable identity spine for sourcing, image and listing work."""
+
+    __tablename__ = "listing_projects"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "saved_opportunity_id", "opportunity_score_id"],
+            [
+                "saved_opportunities.tenant_id",
+                "saved_opportunities.id",
+                "saved_opportunities.opportunity_score_id",
+            ],
+            name="fk_listing_project_saved_identity",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "tenant_id", "saved_opportunity_id", name="uq_tenant_saved_listing_project"
+        ),
+        CheckConstraint(
+            "status IN ('STARTED', 'IMAGING', 'DRAFTING', 'READY', 'EXPORTED')",
+            name="ck_listing_project_status",
+        ),
+        Index("ix_listing_project_tenant_status", "tenant_id", "status", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    saved_opportunity_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    opportunity_score_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    status: Mapped[ListingProjectStatus] = mapped_column(
+        Enum(ListingProjectStatus, native_enum=False),
+        nullable=False,
+        default=ListingProjectStatus.STARTED,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
 
 
 class RawArtifact(Base):

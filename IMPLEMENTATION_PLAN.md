@@ -435,8 +435,9 @@ Work:
   evidence; a price that crosses an unverified fee tier is explicitly withheld.
 - [x] Store saved opportunities, working landed cost, sourcing notes and a visible sourcing status
   trail under tenant RLS, while retaining the exact immutable recommendation ID.
-- [ ] Carry the selected recommendation ID through sourcing, imaging and listing so the product is
-  never rediscovered from its photo.
+- [x] Carry the selected recommendation ID through a tenant-scoped listing-project identity spine.
+  A composite foreign key binds each project to the exact saved recommendation and score, and all
+  forthcoming image and listing records must use that project instead of rediscovering a product.
 - [ ] Add image upload using signed R2 object-storage URLs.
 - [ ] Apply browser/local background processing, a pure-white canvas and a 1500×1500 output without
   a paid per-image API in the launch tier.

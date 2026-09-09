@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 import pytest
 from jumia_scraper.models import (
     AppTenant,
+    ListingProject,
+    ListingProjectStatus,
     SavedOpportunity,
     SourcingStatus,
     TenantCategoryPreference,
@@ -103,6 +105,63 @@ def test_saved_opportunity_rejects_negative_landed_cost(session: Session) -> Non
         )
     )
     session.add(tenant)
+
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_listing_project_carries_exact_saved_recommendation_identity(session: Session) -> None:
+    user_id = uuid.uuid4()
+    score_id = uuid.uuid4()
+    tenant = AppTenant(name="Seller", slug="seller")
+    saved = SavedOpportunity(
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        status=SourcingStatus.SOURCING,
+    )
+    tenant.saved_opportunities.append(saved)
+    session.add(tenant)
+    session.flush()
+
+    project = ListingProject(
+        tenant_id=tenant.id,
+        saved_opportunity_id=saved.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        status=ListingProjectStatus.STARTED,
+    )
+    session.add(project)
+    session.commit()
+
+    stored = session.scalar(select(ListingProject))
+    assert stored is not None
+    assert stored.tenant_id == tenant.id
+    assert stored.saved_opportunity_id == saved.id
+    assert stored.opportunity_score_id == score_id
+    assert stored.status is ListingProjectStatus.STARTED
+
+
+def test_one_listing_project_is_allowed_per_saved_opportunity(session: Session) -> None:
+    user_id = uuid.uuid4()
+    score_id = uuid.uuid4()
+    tenant = AppTenant(name="Seller", slug="seller")
+    saved = SavedOpportunity(
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        status=SourcingStatus.SAVED,
+    )
+    tenant.saved_opportunities.append(saved)
+    session.add(tenant)
+    session.flush()
+    for _ in range(2):
+        session.add(
+            ListingProject(
+                tenant_id=tenant.id,
+                saved_opportunity_id=saved.id,
+                opportunity_score_id=score_id,
+                created_by=user_id,
+            )
+        )
 
     with pytest.raises(IntegrityError):
         session.commit()

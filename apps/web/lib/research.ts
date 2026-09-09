@@ -22,6 +22,18 @@ export type SavedOpportunityWorkflow = {
   updated_at: string;
 };
 
+export type ListingProjectStatus = "STARTED" | "IMAGING" | "DRAFTING" | "READY" | "EXPORTED";
+
+export type ListingProject = {
+  listing_project_id: string;
+  tenant_id: string;
+  saved_opportunity_id: string;
+  opportunity_score_id: string;
+  status: ListingProjectStatus;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Opportunity = {
   opportunity_score_id: string;
   listing_id: string;

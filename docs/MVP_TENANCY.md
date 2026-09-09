@@ -22,6 +22,11 @@ losing their notes or immutable score identity.
 Tracked tab after a newer daily shortlist is published. It accepts only a tenant the JWT user belongs
 to and never relies on title, URL or current category selection to rediscover the saved product.
 
+Starting a downstream listing creates one `listing_projects` identity spine for the saved record.
+The project repeats the tenant and opportunity-score IDs under a composite foreign key, so the three
+values cannot refer to different records. See [`LISTING_IDENTITY.md`](LISTING_IDENTITY.md) for the
+handoff contract used by imaging and listing work.
+
 The hosted migration conditionally links memberships to `auth.users` when it is running inside
 Supabase. Authored tenant records keep the creator UUID for audit without cascading shared seller
 work away when a user account is removed. Local vanilla PostgreSQL remains supported for crawler
