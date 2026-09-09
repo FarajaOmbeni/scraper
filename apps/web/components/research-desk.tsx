@@ -13,6 +13,7 @@ import {
   sentenceCase,
   type BuyingScenario,
   type HistoryPoint,
+  type LandedCostScenario,
   type Opportunity,
 } from "@/lib/research";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
@@ -96,6 +97,139 @@ function HistoryPlot({ points, currency }: { points: HistoryPoint[]; currency: s
         <span>{points[0]?.observation_date}</span>
         <span>{points.at(-1)?.observation_date}</span>
       </div>
+    </div>
+  );
+}
+
+function LandedCostComparison({
+  opportunity,
+  tenantId,
+  buyingScenario,
+}: {
+  opportunity: Opportunity;
+  tenantId: string;
+  buyingScenario: BuyingScenario;
+}) {
+  const [landedCost, setLandedCost] = useState("");
+  const [comparisons, setComparisons] = useState<LandedCostScenario[]>([]);
+  const [comparisonState, setComparisonState] = useState<"idle" | "loading" | "ready" | "error">(
+    "idle",
+  );
+  const [comparisonError, setComparisonError] = useState<string>();
+
+  async function compare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const majorUnits = Number(landedCost);
+    if (!Number.isFinite(majorUnits) || majorUnits < 0 || majorUnits > 100_000_000) {
+      setComparisonError("Enter a landed cost from 0 to 100,000,000.");
+      setComparisonState("error");
+      return;
+    }
+
+    const landedCostMinor = Math.round(majorUnits * 100);
+    setComparisonError(undefined);
+    setComparisonState("loading");
+    const result = await getSupabaseBrowserClient().rpc("compare_tenant_landed_cost", {
+      selected_tenant_id: tenantId,
+      selected_score_id: opportunity.opportunity_score_id,
+      selected_landed_cost_minor: landedCostMinor,
+      selected_target_margin_bps: buyingScenario.target_margin_bps,
+    });
+    if (result.error || !result.data?.length) {
+      setComparisonError(result.error?.message ?? "Price comparisons are unavailable.");
+      setComparisonState("error");
+      return;
+    }
+    setComparisons(result.data as LandedCostScenario[]);
+    setComparisonState("ready");
+  }
+
+  const enteredCostMinor = landedCost === "" ? null : Math.round(Number(landedCost) * 100);
+  const ceilingDifference =
+    enteredCostMinor === null || !Number.isFinite(enteredCostMinor)
+      ? null
+      : buyingScenario.maximum_landed_cost_minor - enteredCostMinor;
+
+  return (
+    <div className="landed-comparison">
+      <div className="landed-comparison-heading">
+        <div>
+          <span>Supplier quote check</span>
+          <strong>Test your actual landed cost</strong>
+        </div>
+        <small>Nothing is saved yet</small>
+      </div>
+      <p>
+        Include unit cost, freight and duty. We will project profit at the 14-day low, observed
+        price and 14-day high using the verified deductions attached to this recommendation.
+      </p>
+      <form className="landed-form" onSubmit={compare}>
+        <label htmlFor={`landed-cost-${opportunity.opportunity_score_id}`}>Landed cost per unit</label>
+        <div>
+          <span>{opportunity.currency}</span>
+          <input
+            id={`landed-cost-${opportunity.opportunity_score_id}`}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max="100000000"
+            step="0.01"
+            placeholder="12,500"
+            value={landedCost}
+            onChange={(event) => setLandedCost(event.target.value)}
+            required
+          />
+          <button type="submit" disabled={comparisonState === "loading"}>
+            {comparisonState === "loading" ? "Comparing…" : "Compare prices"}
+          </button>
+        </div>
+      </form>
+
+      {ceilingDifference !== null && landedCost !== "" ? (
+        <p className={`quote-position ${ceilingDifference >= 0 ? "within" : "over"}`}>
+          {ceilingDifference >= 0
+            ? `${formatMoney(ceilingDifference, opportunity.currency)} below the current buying ceiling.`
+            : `${formatMoney(Math.abs(ceilingDifference), opportunity.currency)} over the current buying ceiling.`}
+        </p>
+      ) : null}
+      {comparisonState === "error" ? (
+        <div className="comparison-error" role="alert">{comparisonError}</div>
+      ) : null}
+      {comparisonState === "ready" ? (
+        <div className="price-scenario-grid" aria-live="polite">
+          {comparisons.map((comparison) => (
+            <article
+              className={`price-scenario-card ${comparison.scenario_key === "observed" ? "observed" : ""}`}
+              key={comparison.scenario_key}
+            >
+              <header>
+                <span>{comparison.scenario_label}</span>
+                {comparison.scenario_key === "observed" ? <small>Current anchor</small> : null}
+                <strong>{formatMoney(comparison.listing_price_minor, comparison.currency)}</strong>
+              </header>
+              {comparison.fee_data_available ? (
+                <>
+                  <dl>
+                    <div><dt>Marketplace fees</dt><dd>{formatMoney(comparison.marketplace_fee_minor, comparison.currency)}</dd></div>
+                    <div><dt>Risk allowances</dt><dd>{formatMoney((comparison.return_allowance_minor ?? 0) + (comparison.cancellation_allowance_minor ?? 0), comparison.currency)}</dd></div>
+                    <div><dt>Projected profit</dt><dd>{formatMoney(comparison.profit_minor, comparison.currency)}</dd></div>
+                    <div><dt>Projected margin</dt><dd>{formatScore(comparison.margin_bps)}</dd></div>
+                  </dl>
+                  <p className={`target-result ${comparison.meets_target ? "pass" : "miss"}`}>
+                    {comparison.meets_target
+                      ? `Meets the ${formatScore(comparison.target_margin_bps)} target`
+                      : `Misses the ${formatScore(comparison.target_margin_bps)} target`}
+                  </p>
+                </>
+              ) : (
+                <p className="tier-unavailable">
+                  This price crosses a fee tier. Comparison withheld until that tier is verified.
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -279,6 +413,12 @@ function BuyingScenarioPanel({
                   </div>
                 ))}
               </details>
+              <LandedCostComparison
+                key={scenario.target_margin_bps}
+                opportunity={opportunity}
+                tenantId={tenantId}
+                buyingScenario={scenario}
+              />
               <small className="scenario-version">
                 Based on {scenario.fee_rule_ids.length} verified fee rules · {scenario.algorithm_version}
               </small>

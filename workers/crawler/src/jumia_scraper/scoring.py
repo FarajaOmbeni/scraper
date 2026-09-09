@@ -456,6 +456,8 @@ def generate_scores_for_date(
                     "rule_id": str(fee.rule_id),
                     "import_batch_id": str(fee.import_batch_id),
                     "source_reference": fee.source_reference,
+                    "minimum_price_minor": fee.minimum_price_minor,
+                    "maximum_price_minor": fee.maximum_price_minor,
                 }
                 for fee in maximum.breakdown.applied_fees
             )

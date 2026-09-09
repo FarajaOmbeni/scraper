@@ -50,4 +50,6 @@ Saved rows continue through the `saved_opportunities` RLS policies. An insert mu
 UUID as `created_by` and can reference only a publishable score.
 
 The buying-cost panel calls `calculate_tenant_buying_scenario` with the same tenant and score IDs.
-See [`BUYING_SCENARIOS.md`](BUYING_SCENARIOS.md) for its immutable-input and rounding contract.
+The supplier-quote form then calls `compare_tenant_landed_cost` to project profit at the score's
+14-day low, observed price and 14-day high. See
+[`BUYING_SCENARIOS.md`](BUYING_SCENARIOS.md) for the immutable-input, fee-tier and rounding contract.

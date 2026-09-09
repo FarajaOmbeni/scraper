@@ -77,6 +77,8 @@ class AppliedFee:
     rule_id: uuid.UUID
     import_batch_id: uuid.UUID
     source_reference: str
+    minimum_price_minor: int
+    maximum_price_minor: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +278,8 @@ def _applied_fee(rule: FeeRuleSnapshot, listing_price_minor: int) -> AppliedFee:
         rule_id=rule.rule_id,
         import_batch_id=rule.import_batch_id,
         source_reference=rule.source_reference,
+        minimum_price_minor=rule.minimum_price_minor,
+        maximum_price_minor=rule.maximum_price_minor,
     )
 
 

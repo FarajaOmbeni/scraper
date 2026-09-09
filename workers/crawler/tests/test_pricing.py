@@ -365,6 +365,8 @@ def test_database_schedule_loader_resolves_effective_source_versions(
         fee for fee in october_result.applied_fees if fee.charge_type is FeeChargeType.COMMISSION
     )
     assert commission.source_reference == "fixture://revised"
+    assert commission.minimum_price_minor == 0
+    assert commission.maximum_price_minor is None
 
 
 def test_price_scenario_cli_uses_imported_rules(

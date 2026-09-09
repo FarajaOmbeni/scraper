@@ -82,6 +82,24 @@ export type BuyingScenario = {
   fee_rule_ids: string[];
 };
 
+export type LandedCostScenario = {
+  scenario_key: "range_low" | "observed" | "range_high";
+  scenario_label: string;
+  listing_price_minor: number;
+  currency: string;
+  landed_cost_minor: number;
+  target_margin_bps: number;
+  fee_data_available: boolean;
+  marketplace_fee_minor: number | null;
+  return_allowance_minor: number | null;
+  cancellation_allowance_minor: number | null;
+  total_cost_minor: number | null;
+  profit_minor: number | null;
+  margin_bps: number | null;
+  meets_target: boolean | null;
+  applied_fees: AppliedScenarioFee[];
+};
+
 export function formatMoney(valueMinor: number | null, currency: string): string {
   if (valueMinor === null) {
     return "Not available";

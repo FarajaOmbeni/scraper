@@ -224,6 +224,10 @@ def test_scores_are_versioned_category_relative_explainable_and_idempotent() -> 
             "order_processing",
             "packaging",
         }
+        assert all(
+            fee["minimum_price_minor"] == 0 and fee["maximum_price_minor"] is None
+            for fee in scores[0].component_inputs["applied_fees"]
+        )
         for score in scores:
             required_profit = (score.market_price_minor * score.target_margin_bps + 9_999) // 10_000
             reconstructed_maximum = (

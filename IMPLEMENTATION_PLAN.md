@@ -430,7 +430,9 @@ Work:
   preparing state while no recommendation has crossed the publication boundary.
 - [x] Build target-margin and maximum-buy-cost scenarios from the exact immutable recommendation,
   retaining its verified fee/risk deductions and refusing to estimate when they are unavailable.
-- [ ] Let users enter actual landed cost and compare price scenarios.
+- [x] Let users enter actual landed cost and compare the 14-day low, observed price and 14-day high.
+  Profit, margin and target pass/fail are recalculated from the recommendation's immutable fee/risk
+  evidence; a price that crosses an unverified fee tier is explicitly withheld.
 - [ ] Store saved opportunities and sourcing status.
 - [ ] Carry the selected recommendation ID through sourcing, imaging and listing so the product is
   never rediscovered from its photo.

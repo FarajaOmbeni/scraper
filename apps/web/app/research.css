@@ -749,6 +749,158 @@
 
 .fee-details > div { grid-template-columns: 1fr auto; padding-left: 16px; }
 
+.landed-comparison {
+  margin: 5px 18px 18px;
+  padding: 19px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.landed-comparison-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.landed-comparison-heading > div { display: grid; gap: 5px; }
+
+.landed-comparison-heading span,
+.landed-comparison-heading small {
+  color: var(--ink-soft);
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.landed-comparison-heading strong {
+  font-family: var(--font-display), serif;
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.landed-comparison > p {
+  max-width: 580px;
+  margin: 12px 0 16px;
+  color: var(--ink-soft);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.landed-form > label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.landed-form > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.landed-form span {
+  display: grid;
+  min-width: 45px;
+  min-height: 48px;
+  place-items: center;
+  border: 1px solid var(--ink);
+  border-right: 0;
+  background: var(--paper-deep);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.landed-form input {
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--ink);
+  font-family: var(--font-display), serif;
+  font-size: 22px;
+}
+
+.landed-form button {
+  grid-column: 1 / -1;
+  min-height: 46px;
+  margin-top: 7px;
+  border: 1px solid var(--ink);
+  color: var(--white);
+  background: var(--ink);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.landed-form button:disabled { cursor: wait; opacity: 0.58; }
+
+.landed-comparison .quote-position {
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.quote-position.within { background: #d9ecd9; }
+.quote-position.over { background: #ffe2da; }
+
+.comparison-error {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--red);
+  color: #7e2318;
+  background: #ffe2da;
+  font-size: 9px;
+}
+
+.price-scenario-grid {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+}
+
+.price-scenario-card {
+  display: grid;
+  align-content: start;
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+
+.price-scenario-card.observed { border-color: var(--ink); box-shadow: inset 0 4px 0 var(--acid); }
+
+.price-scenario-card header { display: grid; gap: 4px; padding: 14px; border-bottom: 1px solid var(--line); }
+.price-scenario-card header span { color: var(--red); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.price-scenario-card header small { color: var(--ink-soft); font-size: 7px; text-transform: uppercase; }
+.price-scenario-card header strong { font-family: var(--font-display), serif; font-size: 23px; font-weight: 400; }
+.price-scenario-card dl { margin: 0; padding: 7px 14px; }
+.price-scenario-card dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.price-scenario-card dl > div:last-child { border-bottom: 0; }
+.price-scenario-card dt { color: var(--ink-soft); font-size: 8px; }
+.price-scenario-card dd { margin: 0; font-size: 8px; font-weight: 700; }
+
+.target-result {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.target-result.pass { background: #d9ecd9; }
+.target-result.miss { background: #ffe2da; }
+
+.price-scenario-card .tier-unavailable {
+  margin: 0;
+  padding: 14px;
+  color: var(--ink-soft);
+  font-size: 8px;
+  line-height: 1.55;
+}
+
 .scenario-version {
   display: block;
   padding: 0 18px 17px;
@@ -926,6 +1078,9 @@
   .price-ledger { grid-template-columns: 1fr 1fr 1.12fr; }
   .price-ledger > div { border-right: 1px solid var(--line); border-bottom: 0; }
   .price-ledger > div:last-child { border-right: 0; }
+  .landed-form > div { grid-template-columns: auto minmax(0, 1fr) minmax(120px, 0.6fr); }
+  .landed-form button { grid-column: auto; margin-top: 0; }
+  .price-scenario-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
