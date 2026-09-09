@@ -433,7 +433,8 @@ Work:
 - [x] Let users enter actual landed cost and compare the 14-day low, observed price and 14-day high.
   Profit, margin and target pass/fail are recalculated from the recommendation's immutable fee/risk
   evidence; a price that crosses an unverified fee tier is explicitly withheld.
-- [ ] Store saved opportunities and sourcing status.
+- [x] Store saved opportunities, working landed cost, sourcing notes and a visible sourcing status
+  trail under tenant RLS, while retaining the exact immutable recommendation ID.
 - [ ] Carry the selected recommendation ID through sourcing, imaging and listing so the product is
   never rediscovered from its photo.
 - [ ] Add image upload using signed R2 object-storage URLs.

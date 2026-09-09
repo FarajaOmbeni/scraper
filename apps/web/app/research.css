@@ -909,6 +909,175 @@
   letter-spacing: 0.05em;
 }
 
+.sourcing-section { padding: 42px 0; border-bottom: 1px solid var(--ink); }
+
+.workflow-loading {
+  display: grid;
+  min-height: 130px;
+  place-items: center;
+  color: var(--ink-soft);
+  background: var(--paper-deep);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.workflow-empty {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 15px;
+  padding: 20px;
+  border: 1px solid var(--ink);
+  background: var(--white);
+  box-shadow: 7px 7px 0 var(--acid);
+}
+
+.workflow-empty > span {
+  display: grid;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  color: var(--acid);
+  background: var(--ink);
+  font-family: var(--font-display), serif;
+  font-size: 22px;
+}
+
+.workflow-empty strong {
+  font-family: var(--font-display), serif;
+  font-size: 23px;
+  font-weight: 400;
+}
+
+.workflow-empty p {
+  max-width: 570px;
+  margin: 8px 0 14px;
+  color: var(--ink-soft);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.workflow-empty button,
+.workflow-form-actions button,
+.dismissed-state button {
+  min-height: 43px;
+  padding: 0 15px;
+  border: 1px solid var(--ink);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workflow-empty button { color: var(--white); background: var(--ink); }
+
+.workflow-empty button:disabled,
+.workflow-form-actions button:disabled,
+.dismissed-state button:disabled { cursor: wait; opacity: 0.58; }
+
+.workflow-card { border: 1px solid var(--ink); background: var(--white); }
+
+.status-track {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-track li { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.status-track li:nth-child(2n) { border-right: 0; }
+
+.status-track button {
+  display: grid;
+  width: 100%;
+  min-height: 76px;
+  padding: 11px;
+  border: 0;
+  text-align: left;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.status-track button:disabled { cursor: wait; }
+.status-track button > span { color: var(--ink-soft); font-family: var(--font-display), serif; font-size: 15px; }
+.status-track button > strong { align-self: end; font-size: 8px; text-transform: uppercase; }
+.status-track li.complete button { color: var(--white); background: var(--ink); }
+.status-track li.complete button > span { color: var(--acid); }
+.status-track li.current button { background: var(--acid); }
+
+.dismissed-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  border-bottom: 1px solid var(--ink);
+  background: #ffe2da;
+}
+
+.dismissed-state > div { display: grid; gap: 5px; }
+.dismissed-state span { color: var(--red); font-size: 8px; font-weight: 700; text-transform: uppercase; }
+.dismissed-state strong { font-family: var(--font-display), serif; font-size: 21px; font-weight: 400; }
+.dismissed-state button { flex: 0 0 auto; background: var(--white); }
+
+.sourcing-details { display: grid; gap: 18px; padding: 19px; }
+.sourcing-details label { display: block; margin-bottom: 7px; font-size: 8px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+.sourcing-cost-field > div { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.sourcing-cost-field > div > span {
+  display: grid;
+  min-width: 45px;
+  place-items: center;
+  border: 1px solid var(--ink);
+  border-right: 0;
+  background: var(--paper-deep);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.sourcing-cost-field input { min-width: 0; min-height: 48px; border: 1px solid var(--ink); font-family: var(--font-display), serif; font-size: 21px; }
+.sourcing-cost-field > small { display: block; margin-top: 7px; color: var(--ink-soft); font-size: 8px; }
+
+.sourcing-notes-field textarea {
+  width: 100%;
+  min-height: 104px;
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.sourcing-notes-field textarea:focus { outline: 3px solid var(--acid); outline-offset: 2px; }
+.sourcing-notes-field > small { display: block; margin-top: 5px; color: var(--ink-soft); font-size: 7px; text-align: right; }
+
+.workflow-form-actions { display: grid; gap: 7px; }
+.workflow-form-actions button:first-child { color: var(--white); background: var(--ink); }
+.workflow-form-actions button:last-child:not(:first-child) { color: var(--red); background: var(--white); }
+
+.workflow-card > footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 10px 19px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 7px;
+  letter-spacing: 0.04em;
+}
+
+.workflow-message,
+.workflow-error { margin: 0; padding: 10px 19px; font-size: 8px; font-weight: 700; }
+.workflow-message { background: #d9ecd9; }
+.workflow-error { color: #7e2318; background: #ffe2da; }
+
 .history-section,
 .score-breakdown { padding: 42px 0; border-bottom: 1px solid var(--ink); }
 
@@ -1081,6 +1250,12 @@
   .landed-form > div { grid-template-columns: auto minmax(0, 1fr) minmax(120px, 0.6fr); }
   .landed-form button { grid-column: auto; margin-top: 0; }
   .price-scenario-grid { grid-template-columns: repeat(3, 1fr); }
+  .status-track { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .status-track li { border-bottom: 0; }
+  .status-track li:nth-child(2n) { border-right: 1px solid var(--line); }
+  .status-track li:last-child { border-right: 0; }
+  .sourcing-details { grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.3fr); }
+  .workflow-form-actions { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

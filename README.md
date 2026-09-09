@@ -185,6 +185,8 @@ browser access to shared crawler tables. See
 contract.
 The interactive pre-sourcing calculation is documented in
 [`docs/BUYING_SCENARIOS.md`](docs/BUYING_SCENARIOS.md).
+Saved recommendations now include a tenant-isolated sourcing tracker for the working landed cost,
+notes, and progress from evaluation through purchase.
 
 ## MVP tenant foundation
 

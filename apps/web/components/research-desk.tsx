@@ -11,10 +11,13 @@ import {
   formatScore,
   relativeFreshness,
   sentenceCase,
+  sourcingStatusLabel,
   type BuyingScenario,
   type HistoryPoint,
   type LandedCostScenario,
   type Opportunity,
+  type SavedOpportunityWorkflow,
+  type SourcingStatus,
 } from "@/lib/research";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
@@ -38,15 +41,39 @@ type ResearchDeskProps = {
 
 type LoadState = "loading" | "ready" | "error";
 
-async function loadOpportunities(client: SupabaseClient, tenantId: string) {
-  const result = await client.rpc("list_tenant_opportunities", {
-    selected_tenant_id: tenantId,
-    result_limit: 60,
-  });
-  if (result.error) {
-    throw result.error;
-  }
-  return (result.data ?? []) as Opportunity[];
+const SOURCING_STEPS: Array<{ status: Exclude<SourcingStatus, "DISMISSED">; label: string }> = [
+  { status: "SAVED", label: "Saved" },
+  { status: "EVALUATING", label: "Evaluating" },
+  { status: "SOURCING", label: "Supplier outreach" },
+  { status: "PURCHASED", label: "Purchased" },
+];
+
+async function loadResearchData(client: SupabaseClient, tenantId: string) {
+  const [opportunityResult, savedResult] = await Promise.all([
+    client.rpc("list_tenant_opportunities", {
+      selected_tenant_id: tenantId,
+      result_limit: 60,
+    }),
+    client.rpc("list_tenant_saved_opportunities", {
+      selected_tenant_id: tenantId,
+      result_limit: 100,
+    }),
+  ]);
+  if (opportunityResult.error) throw opportunityResult.error;
+  if (savedResult.error) throw savedResult.error;
+
+  const tracked = (savedResult.data ?? []) as Opportunity[];
+  const savedStatuses = new Map(
+    tracked.map((item) => [item.opportunity_score_id, item.sourcing_status as SourcingStatus]),
+  );
+  return {
+    opportunities: ((opportunityResult.data ?? []) as Opportunity[]).map((item) => ({
+      ...item,
+      saved: savedStatuses.has(item.opportunity_score_id),
+      sourcing_status: savedStatuses.get(item.opportunity_score_id) ?? null,
+    })),
+    tracked,
+  };
 }
 
 function ScoreRing({ value }: { value: number }) {
@@ -105,12 +132,15 @@ function LandedCostComparison({
   opportunity,
   tenantId,
   buyingScenario,
+  landedCost,
+  onLandedCostChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
   buyingScenario: BuyingScenario;
+  landedCost: string;
+  onLandedCostChange: (value: string) => void;
 }) {
-  const [landedCost, setLandedCost] = useState("");
   const [comparisons, setComparisons] = useState<LandedCostScenario[]>([]);
   const [comparisonState, setComparisonState] = useState<"idle" | "loading" | "ready" | "error">(
     "idle",
@@ -144,6 +174,13 @@ function LandedCostComparison({
     setComparisonState("ready");
   }
 
+  function changeLandedCost(value: string) {
+    onLandedCostChange(value);
+    setComparisons([]);
+    setComparisonError(undefined);
+    setComparisonState("idle");
+  }
+
   const enteredCostMinor = landedCost === "" ? null : Math.round(Number(landedCost) * 100);
   const ceilingDifference =
     enteredCostMinor === null || !Number.isFinite(enteredCostMinor)
@@ -157,7 +194,7 @@ function LandedCostComparison({
           <span>Supplier quote check</span>
           <strong>Test your actual landed cost</strong>
         </div>
-        <small>Nothing is saved yet</small>
+        <small>Save changes in tracker</small>
       </div>
       <p>
         Include unit cost, freight and duty. We will project profit at the 14-day low, observed
@@ -176,7 +213,7 @@ function LandedCostComparison({
             step="0.01"
             placeholder="12,500"
             value={landedCost}
-            onChange={(event) => setLandedCost(event.target.value)}
+            onChange={(event) => changeLandedCost(event.target.value)}
             required
           />
           <button type="submit" disabled={comparisonState === "loading"}>
@@ -237,9 +274,13 @@ function LandedCostComparison({
 function BuyingScenarioPanel({
   opportunity,
   tenantId,
+  landedCost,
+  onLandedCostChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
+  landedCost: string;
+  onLandedCostChange: (value: string) => void;
 }) {
   const startingMargin = Math.round(opportunity.target_margin_bps / 100);
   const scenarioAvailable = opportunity.maximum_landed_cost_minor !== null;
@@ -418,6 +459,8 @@ function BuyingScenarioPanel({
                 opportunity={opportunity}
                 tenantId={tenantId}
                 buyingScenario={scenario}
+                landedCost={landedCost}
+                onLandedCostChange={onLandedCostChange}
               />
               <small className="scenario-version">
                 Based on {scenario.fee_rule_ids.length} verified fee rules · {scenario.algorithm_version}
@@ -453,10 +496,16 @@ function OpportunityDetail({
   workspace: Workspace;
   session: Session;
   onClose: () => void;
-  onSavedChange: (scoreId: string, saved: boolean) => void;
+  onSavedChange: (scoreId: string, saved: boolean, status: SourcingStatus | null) => void;
 }) {
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyState, setHistoryState] = useState<LoadState>("loading");
+  const [workflow, setWorkflow] = useState<SavedOpportunityWorkflow | null>();
+  const [workflowState, setWorkflowState] = useState<LoadState>("loading");
+  const [landedCostDraft, setLandedCostDraft] = useState("");
+  const [notesDraft, setNotesDraft] = useState("");
+  const [workflowMessage, setWorkflowMessage] = useState<string>();
+  const [workflowError, setWorkflowError] = useState<string>();
   const [saveBusy, setSaveBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
 
@@ -484,6 +533,38 @@ function OpportunityDetail({
   }, [opportunity.opportunity_score_id, workspace.id]);
 
   useEffect(() => {
+    let active = true;
+    void getSupabaseBrowserClient()
+      .from("saved_opportunities")
+      .select("id,opportunity_score_id,status,landed_cost_minor,notes,updated_at")
+      .eq("tenant_id", workspace.id)
+      .eq("opportunity_score_id", opportunity.opportunity_score_id)
+      .maybeSingle()
+      .then((result) => {
+        if (!active) return;
+        if (result.error) {
+          setWorkflowError(result.error.message);
+          setWorkflowState("error");
+          return;
+        }
+        const savedWorkflow = result.data as SavedOpportunityWorkflow | null;
+        setWorkflow(savedWorkflow);
+        setLandedCostDraft((current) =>
+          current
+          || (savedWorkflow?.landed_cost_minor === null
+            || savedWorkflow?.landed_cost_minor === undefined
+            ? ""
+            : String(savedWorkflow.landed_cost_minor / 100)),
+        );
+        setNotesDraft(savedWorkflow?.notes ?? "");
+        setWorkflowState("ready");
+      });
+    return () => {
+      active = false;
+    };
+  }, [opportunity.opportunity_score_id, workspace.id]);
+
+  useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function closeOnEscape(event: KeyboardEvent) {
@@ -497,25 +578,119 @@ function OpportunityDetail({
   }, [onClose]);
 
   async function toggleSaved() {
+    if (
+      workflow
+      && !window.confirm(
+        "Remove this tracked opportunity? Its landed cost, notes and sourcing status will be deleted.",
+      )
+    ) {
+      return;
+    }
     setSaveBusy(true);
     setActionError(undefined);
+    setWorkflowError(undefined);
     const client = getSupabaseBrowserClient();
-    const result = opportunity.saved
+    const result = workflow
       ? await client
           .from("saved_opportunities")
           .delete()
+          .eq("id", workflow.id)
           .eq("tenant_id", workspace.id)
-          .eq("opportunity_score_id", opportunity.opportunity_score_id)
-      : await client.from("saved_opportunities").insert({
-          tenant_id: workspace.id,
-          opportunity_score_id: opportunity.opportunity_score_id,
-          created_by: session.user.id,
-          status: "SAVED",
-        });
+      : await client
+          .from("saved_opportunities")
+          .insert({
+            tenant_id: workspace.id,
+            opportunity_score_id: opportunity.opportunity_score_id,
+            created_by: session.user.id,
+            status: "SAVED",
+          })
+          .select("id,opportunity_score_id,status,landed_cost_minor,notes,updated_at")
+          .single();
     if (result.error) {
       setActionError(result.error.message);
+      setWorkflowError(result.error.message);
     } else {
-      onSavedChange(opportunity.opportunity_score_id, !opportunity.saved);
+      const savedWorkflow = workflow
+        ? null
+        : (result.data as SavedOpportunityWorkflow);
+      setWorkflow(savedWorkflow);
+      setWorkflowMessage(savedWorkflow ? "Tracker started." : undefined);
+      if (!savedWorkflow) {
+        setLandedCostDraft("");
+        setNotesDraft("");
+      }
+      onSavedChange(
+        opportunity.opportunity_score_id,
+        savedWorkflow !== null,
+        savedWorkflow?.status ?? null,
+      );
+    }
+    setSaveBusy(false);
+  }
+
+  async function updateSourcingStatus(status: SourcingStatus) {
+    if (!workflow || saveBusy) return;
+    const previousWorkflow = workflow;
+    setWorkflow({ ...workflow, status });
+    setWorkflowMessage(undefined);
+    setWorkflowError(undefined);
+    setSaveBusy(true);
+    const result = await getSupabaseBrowserClient()
+      .from("saved_opportunities")
+      .update({ status })
+      .eq("id", workflow.id)
+      .eq("tenant_id", workspace.id)
+      .select("id,opportunity_score_id,status,landed_cost_minor,notes,updated_at")
+      .single();
+    if (result.error) {
+      setWorkflow(previousWorkflow);
+      setWorkflowError(result.error.message);
+    } else {
+      const updated = result.data as SavedOpportunityWorkflow;
+      setWorkflow(updated);
+      setWorkflowMessage(`Status updated to ${sourcingStatusLabel(updated.status)}.`);
+      onSavedChange(opportunity.opportunity_score_id, true, updated.status);
+    }
+    setSaveBusy(false);
+  }
+
+  async function saveSourcingDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workflow || saveBusy) return;
+    const majorUnits = landedCostDraft === "" ? null : Number(landedCostDraft);
+    if (
+      majorUnits !== null
+      && (!Number.isFinite(majorUnits) || majorUnits < 0 || majorUnits > 100_000_000)
+    ) {
+      setWorkflowError("Enter a landed cost from 0 to 100,000,000, or leave it blank.");
+      return;
+    }
+    const normalizedNotes = notesDraft.trim();
+    if (normalizedNotes.length > 1_000) {
+      setWorkflowError("Keep sourcing notes to 1,000 characters or fewer.");
+      return;
+    }
+
+    setSaveBusy(true);
+    setWorkflowError(undefined);
+    setWorkflowMessage(undefined);
+    const result = await getSupabaseBrowserClient()
+      .from("saved_opportunities")
+      .update({
+        landed_cost_minor: majorUnits === null ? null : Math.round(majorUnits * 100),
+        notes: normalizedNotes || null,
+      })
+      .eq("id", workflow.id)
+      .eq("tenant_id", workspace.id)
+      .select("id,opportunity_score_id,status,landed_cost_minor,notes,updated_at")
+      .single();
+    if (result.error) {
+      setWorkflowError(result.error.message);
+    } else {
+      const updated = result.data as SavedOpportunityWorkflow;
+      setWorkflow(updated);
+      setWorkflowMessage("Sourcing details saved.");
+      onSavedChange(opportunity.opportunity_score_id, true, updated.status);
     }
     setSaveBusy(false);
   }
@@ -572,7 +747,135 @@ function OpportunityDetail({
           </div>
         </section>
 
-        <BuyingScenarioPanel opportunity={opportunity} tenantId={workspace.id} />
+        <BuyingScenarioPanel
+          opportunity={opportunity}
+          tenantId={workspace.id}
+          landedCost={landedCostDraft}
+          onLandedCostChange={setLandedCostDraft}
+        />
+
+        <section className="sourcing-section" aria-labelledby="sourcing-title">
+          <div className="detail-section-heading">
+            <div>
+              <p className="kicker">Decision trail</p>
+              <h3 id="sourcing-title">Sourcing tracker</h3>
+            </div>
+            <span>Exact score retained</span>
+          </div>
+          {workflowState === "loading" ? (
+            <div className="workflow-loading" aria-live="polite">Reading sourcing status…</div>
+          ) : null}
+          {workflowState === "error" ? (
+            <div className="comparison-error" role="alert">{workflowError}</div>
+          ) : null}
+          {workflowState === "ready" && !workflow ? (
+            <div className="workflow-empty">
+              <span aria-hidden="true">01</span>
+              <div>
+                <strong>Save this evidence file to start tracking.</strong>
+                <p>
+                  The tracker keeps this exact recommendation—not a later score—and gives your
+                  team one place for the quote, notes and sourcing stage.
+                </p>
+                <button type="button" disabled={saveBusy} onClick={() => void toggleSaved()}>
+                  {saveBusy ? "Starting tracker…" : "Save and start tracker"}
+                </button>
+                {workflowError ? <p className="workflow-error" role="alert">{workflowError}</p> : null}
+              </div>
+            </div>
+          ) : null}
+          {workflowState === "ready" && workflow ? (
+            <div className="workflow-card">
+              {workflow.status === "DISMISSED" ? (
+                <div className="dismissed-state">
+                  <div>
+                    <span>Set aside</span>
+                    <strong>This opportunity is dismissed.</strong>
+                  </div>
+                  <button type="button" disabled={saveBusy} onClick={() => void updateSourcingStatus("SAVED")}>
+                    Return to saved
+                  </button>
+                </div>
+              ) : (
+                <ol className="status-track" aria-label="Sourcing progress">
+                  {SOURCING_STEPS.map((step, index) => {
+                    const currentIndex = SOURCING_STEPS.findIndex(
+                      (item) => item.status === workflow.status,
+                    );
+                    return (
+                      <li
+                        key={step.status}
+                        className={index < currentIndex ? "complete" : index === currentIndex ? "current" : ""}
+                      >
+                        <button
+                          type="button"
+                          disabled={saveBusy}
+                          aria-current={index === currentIndex ? "step" : undefined}
+                          onClick={() => void updateSourcingStatus(step.status)}
+                        >
+                          <span>{index < currentIndex ? "✓" : String(index + 1).padStart(2, "0")}</span>
+                          <strong>{step.label}</strong>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+              <form className="sourcing-details" onSubmit={saveSourcingDetails}>
+                <div className="sourcing-cost-field">
+                  <label htmlFor={`saved-landed-cost-${opportunity.opportunity_score_id}`}>
+                    Working landed cost
+                  </label>
+                  <div>
+                    <span>{opportunity.currency}</span>
+                    <input
+                      id={`saved-landed-cost-${opportunity.opportunity_score_id}`}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max="100000000"
+                      step="0.01"
+                      placeholder="Not confirmed"
+                      value={landedCostDraft}
+                      onChange={(event) => setLandedCostDraft(event.target.value)}
+                    />
+                  </div>
+                  <small>A quote tested above is copied here for review before saving.</small>
+                </div>
+                <div className="sourcing-notes-field">
+                  <label htmlFor={`sourcing-notes-${opportunity.opportunity_score_id}`}>
+                    Sourcing notes
+                  </label>
+                  <textarea
+                    id={`sourcing-notes-${opportunity.opportunity_score_id}`}
+                    maxLength={1_000}
+                    rows={4}
+                    placeholder="Supplier, lead time, minimum order, follow-up…"
+                    value={notesDraft}
+                    onChange={(event) => setNotesDraft(event.target.value)}
+                  />
+                  <small>{notesDraft.length} / 1,000</small>
+                </div>
+                <div className="workflow-form-actions">
+                  <button type="submit" disabled={saveBusy}>
+                    {saveBusy ? "Saving…" : "Save sourcing details"}
+                  </button>
+                  {workflow.status !== "DISMISSED" ? (
+                    <button type="button" disabled={saveBusy} onClick={() => void updateSourcingStatus("DISMISSED")}>
+                      Dismiss opportunity
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+              <footer>
+                <span>Recommendation {workflow.opportunity_score_id.slice(0, 8)}… retained</span>
+                <span>Updated {new Intl.DateTimeFormat("en-KE", { dateStyle: "medium", timeStyle: "short" }).format(new Date(workflow.updated_at))}</span>
+              </footer>
+              {workflowMessage ? <p className="workflow-message" role="status">{workflowMessage}</p> : null}
+              {workflowError ? <p className="workflow-error" role="alert">{workflowError}</p> : null}
+            </div>
+          ) : null}
+        </section>
 
         <section className="history-section">
           <div className="detail-section-heading">
@@ -640,8 +943,12 @@ function OpportunityDetail({
           <a href={opportunity.canonical_url} target="_blank" rel="noreferrer">
             View source ↗
           </a>
-          <button type="button" disabled={saveBusy} onClick={toggleSaved}>
-            {saveBusy ? "Updating…" : opportunity.saved ? "Saved ✓" : "Save opportunity"}
+          <button
+            type="button"
+            disabled={saveBusy || workflowState !== "ready"}
+            onClick={() => void toggleSaved()}
+          >
+            {saveBusy ? "Updating…" : workflow ? "Remove from saved" : "Save opportunity"}
           </button>
         </div>
       </aside>
@@ -680,6 +987,7 @@ function PreparingState({ preferences }: { preferences: Preference[] }) {
 
 export function ResearchDesk({ workspace, preferences, session }: ResearchDeskProps) {
   const [items, setItems] = useState<Opportunity[]>([]);
+  const [trackedItems, setTrackedItems] = useState<Opportunity[]>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string>();
   const [activeCategory, setActiveCategory] = useState("all");
@@ -689,7 +997,9 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
     setLoadState("loading");
     setLoadError(undefined);
     try {
-      setItems(await loadOpportunities(getSupabaseBrowserClient(), workspace.id));
+      const data = await loadResearchData(getSupabaseBrowserClient(), workspace.id);
+      setItems(data.opportunities);
+      setTrackedItems(data.tracked);
       setLoadState("ready");
     } catch (caught) {
       setLoadError(caught instanceof Error ? caught.message : "The shortlist could not be read.");
@@ -699,10 +1009,14 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
 
   useEffect(() => {
     let active = true;
-    void loadOpportunities(getSupabaseBrowserClient(), workspace.id)
-      .then((opportunities) => {
+    void loadResearchData(getSupabaseBrowserClient(), workspace.id)
+      .then((data) => {
         if (!active) return;
-        setItems(opportunities);
+        setItems(data.opportunities);
+        setTrackedItems(data.tracked);
+        if (data.opportunities.length === 0 && data.tracked.length > 0) {
+          setActiveCategory("tracked");
+        }
         setLoadState("ready");
       })
       .catch((caught: unknown) => {
@@ -716,23 +1030,37 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
   }, [workspace.id]);
 
   const visibleItems = useMemo(
-    () =>
-      activeCategory === "all"
+    () => {
+      if (activeCategory === "tracked") return trackedItems;
+      return activeCategory === "all"
         ? items
-        : items.filter((item) => item.category_key === activeCategory),
-    [activeCategory, items],
+        : items.filter((item) => item.category_key === activeCategory);
+    },
+    [activeCategory, items, trackedItems],
   );
-  const savedCount = items.filter((item) => item.saved).length;
+  const savedCount = trackedItems.length;
 
-  function updateSaved(scoreId: string, saved: boolean) {
+  function updateSaved(scoreId: string, saved: boolean, status: SourcingStatus | null) {
     setItems((current) =>
       current.map((item) =>
-        item.opportunity_score_id === scoreId ? { ...item, saved } : item,
+        item.opportunity_score_id === scoreId ? { ...item, saved, sourcing_status: status } : item,
       ),
     );
     setSelected((current) =>
-      current?.opportunity_score_id === scoreId ? { ...current, saved } : current,
+      current?.opportunity_score_id === scoreId
+        ? { ...current, saved, sourcing_status: status }
+        : current,
     );
+    setTrackedItems((current) => {
+      if (!saved) return current.filter((item) => item.opportunity_score_id !== scoreId);
+      const candidate =
+        current.find((item) => item.opportunity_score_id === scoreId)
+        ?? items.find((item) => item.opportunity_score_id === scoreId)
+        ?? selected;
+      if (!candidate) return current;
+      const updated = { ...candidate, saved: true, sourcing_status: status };
+      return [updated, ...current.filter((item) => item.opportunity_score_id !== scoreId)];
+    });
   }
 
   return (
@@ -746,7 +1074,7 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
         <div className="desk-stamp">
           <span>{items.length.toString().padStart(2, "0")}</span>
           <p>publishable<br />signals</p>
-          <small>{savedCount} saved</small>
+          <small>{savedCount} tracked</small>
         </div>
       </section>
 
@@ -757,6 +1085,13 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
           onClick={() => setActiveCategory("all")}
         >
           All markets <span>{items.length}</span>
+        </button>
+        <button
+          type="button"
+          className={activeCategory === "tracked" ? "active" : ""}
+          onClick={() => setActiveCategory("tracked")}
+        >
+          Tracked <span>{trackedItems.length}</span>
         </button>
         {preferences.map((preference) => (
           <button
@@ -785,10 +1120,10 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
           <button type="button" onClick={() => void refresh()}>Try again</button>
         </section>
       ) : null}
-      {loadState === "ready" && items.length === 0 ? (
+      {loadState === "ready" && items.length === 0 && trackedItems.length === 0 ? (
         <PreparingState preferences={preferences} />
       ) : null}
-      {loadState === "ready" && items.length > 0 ? (
+      {loadState === "ready" && (items.length > 0 || trackedItems.length > 0) ? (
         <section className="shortlist" aria-label="Opportunity shortlist">
           <div className="shortlist-labels" aria-hidden="true">
             <span>Rank / product</span><span>Market evidence</span><span>Score</span>
@@ -800,7 +1135,10 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
                 <span className="opportunity-copy">
                   <small>{opportunity.category_name}</small>
                   <strong>{opportunity.title}</strong>
-                  <em>{relativeFreshness(opportunity.latest_observed_at)} · {sentenceCase(opportunity.confidence_grade)} confidence</em>
+                  <em>
+                    {relativeFreshness(opportunity.latest_observed_at)} · {sentenceCase(opportunity.confidence_grade)} confidence
+                    {opportunity.sourcing_status ? ` · ${sourcingStatusLabel(opportunity.sourcing_status)}` : ""}
+                  </em>
                 </span>
                 <span className="opportunity-market">
                   <small>Observed price</small>
@@ -812,7 +1150,7 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
               <button
                 className={`quick-save ${opportunity.saved ? "saved" : ""}`}
                 type="button"
-                aria-label={opportunity.saved ? "Opportunity saved" : "Open opportunity to save"}
+                aria-label={opportunity.saved ? `${sourcingStatusLabel(opportunity.sourcing_status ?? "SAVED")}; open sourcing tracker` : "Open opportunity to save"}
                 onClick={() => setSelected(opportunity)}
               >
                 {opportunity.saved ? "★" : "☆"}
@@ -820,7 +1158,11 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
             </article>
           ))}
           {visibleItems.length === 0 ? (
-            <p className="filtered-empty">No publishable signals in this market yet. The other market tabs may have evidence ready.</p>
+            <p className="filtered-empty">
+              {activeCategory === "tracked"
+                ? "No tracked opportunities yet. Open a recommendation and save it to start a sourcing trail."
+                : "No publishable signals in this market yet. The other market tabs may have evidence ready."}
+            </p>
           ) : null}
         </section>
       ) : null}

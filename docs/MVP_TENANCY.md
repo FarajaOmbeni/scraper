@@ -13,6 +13,15 @@ belong to a tenant.
 - `saved_opportunities` stores seller workflow state against one exact immutable
   `opportunity_scores.id`. The recommendation is never rediscovered from a title, URL or image.
 
+The research detail sheet exposes that record as a sourcing tracker. It stores the working landed
+cost and notes and supports `SAVED`, `EVALUATING`, `SOURCING`, `PURCHASED` and `DISMISSED` states.
+The first four are shown as a progress trail; dismissed recommendations can be restored without
+losing their notes or immutable score identity.
+
+`list_tenant_saved_opportunities` makes these exact historical recommendations available in the
+Tracked tab after a newer daily shortlist is published. It accepts only a tenant the JWT user belongs
+to and never relies on title, URL or current category selection to rediscover the saved product.
+
 The hosted migration conditionally links memberships to `auth.users` when it is running inside
 Supabase. Authored tenant records keep the creator UUID for audit without cascading shared seller
 work away when a user account is removed. Local vanilla PostgreSQL remains supported for crawler

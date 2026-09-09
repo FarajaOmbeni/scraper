@@ -11,6 +11,17 @@ export type ScoreWarning = {
   message?: string;
 };
 
+export type SourcingStatus = "SAVED" | "EVALUATING" | "SOURCING" | "PURCHASED" | "DISMISSED";
+
+export type SavedOpportunityWorkflow = {
+  id: string;
+  opportunity_score_id: string;
+  status: SourcingStatus;
+  landed_cost_minor: number | null;
+  notes: string | null;
+  updated_at: string;
+};
+
 export type Opportunity = {
   opportunity_score_id: string;
   listing_id: string;
@@ -44,6 +55,7 @@ export type Opportunity = {
   explanations: ScoreExplanation[];
   warnings: ScoreWarning[];
   saved: boolean;
+  sourcing_status: SourcingStatus | null;
 };
 
 export type HistoryPoint = {
@@ -131,6 +143,17 @@ export function feeLabel(value: string): string {
     packaging: "Packaging",
   };
   return labels[value.toLowerCase()] ?? sentenceCase(value);
+}
+
+export function sourcingStatusLabel(value: SourcingStatus): string {
+  const labels: Record<SourcingStatus, string> = {
+    SAVED: "Saved",
+    EVALUATING: "Evaluating",
+    SOURCING: "Supplier outreach",
+    PURCHASED: "Purchased",
+    DISMISSED: "Dismissed",
+  };
+  return labels[value];
 }
 
 export function relativeFreshness(timestamp: string, now = Date.now()): string {

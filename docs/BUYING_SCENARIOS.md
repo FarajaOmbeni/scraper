@@ -68,8 +68,8 @@ profit.
 ## Actual landed-cost comparison
 
 After choosing a target margin, a seller can enter the actual per-unit landed cost quoted by a
-supplier. The value should include unit cost, freight and duty. This comparison is intentionally
-ephemeral; saving a sourcing decision is handled by the next workflow step.
+supplier. The value should include unit cost, freight and duty. A comparison stays ephemeral until
+the seller saves the copied quote in the sourcing tracker.
 
 The authenticated RPC is:
 
