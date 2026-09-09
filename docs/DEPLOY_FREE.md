@@ -128,13 +128,13 @@ Cloudflare Pages:
 5. Add `R2_BUCKET` and `R2_ENDPOINT_URL` as runtime variables. Add `R2_ACCESS_KEY_ID` and
    `R2_SECRET_ACCESS_KEY` as encrypted runtime secrets; the token must be restricted to object
    read/write on this bucket.
-6. Set the private bucket CORS policy for the deployed origin. Allow only `PUT`, allow the
+6. Set the private bucket CORS policy for the deployed origin. Allow only `GET` and `PUT`, allow the
    `Content-Type` header and expose `ETag`. Add the local Pages development origin separately when
    testing locally; do not use a wildcard production origin. See [`IMAGE_UPLOADS.md`](IMAGE_UPLOADS.md)
    for the exact policy.
 7. Set the Supabase Auth site URL to the deployed origin and add
    `https://your-domain.example/auth/callback/` to its redirect allow-list.
-8. Confirm migrations `20260908_0012` through `20260909_0018` have run before onboarding a user.
+8. Confirm migrations `20260908_0012` through `20260909_0019` have run before onboarding a user.
 
 Create one real Auth test user, complete onboarding, then repeat the isolation check in
 [`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the

@@ -39,6 +39,8 @@ traceable fee/risk allocation when verified fee data is attached to that recomme
 `npm run build --prefix apps/web` creates a static `apps/web/out` deployment for Cloudflare Pages.
 Private product-image originals use a tenant-scoped signed-upload boundary documented in
 [`docs/IMAGE_UPLOADS.md`](docs/IMAGE_UPLOADS.md).
+Approved 1500×1500 white-canvas derivatives are prepared locally as documented in
+[`docs/IMAGE_PROCESSING.md`](docs/IMAGE_PROCESSING.md).
 Never put a Supabase service-role key in the web environment.
 
 Parse the bundled offline fixture:

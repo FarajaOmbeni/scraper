@@ -236,3 +236,89 @@ def test_listing_image_rejects_oversized_original(session: Session) -> None:
 
     with pytest.raises(IntegrityError):
         session.commit()
+
+
+def test_processed_listing_image_retains_source_and_recipe(session: Session) -> None:
+    user_id = uuid.uuid4()
+    score_id = uuid.uuid4()
+    tenant = AppTenant(name="Seller", slug="processed-seller")
+    saved = SavedOpportunity(opportunity_score_id=score_id, created_by=user_id)
+    tenant.saved_opportunities.append(saved)
+    session.add(tenant)
+    session.flush()
+    project = ListingProject(
+        tenant_id=tenant.id,
+        saved_opportunity_id=saved.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+    )
+    session.add(project)
+    session.flush()
+    original = ListingImageAsset(
+        tenant_id=tenant.id,
+        listing_project_id=project.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        object_key=f"seller-images/{tenant.id}/{project.id}/originals/source.jpg",
+        original_filename="source.jpg",
+        content_type="image/jpeg",
+        size_bytes=400_000,
+        content_sha256="c" * 64,
+        status=ListingImageStatus.UPLOADED,
+    )
+    session.add(original)
+    session.flush()
+    processed = ListingImageAsset(
+        tenant_id=tenant.id,
+        listing_project_id=project.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        source_image_asset_id=original.id,
+        asset_role=ListingImageRole.PROCESSED,
+        status=ListingImageStatus.UPLOADED,
+        object_key=f"seller-images/{tenant.id}/{project.id}/processed/output.jpg",
+        original_filename="source-white-1500.jpg",
+        content_type="image/jpeg",
+        size_bytes=325_000,
+        content_sha256="d" * 64,
+        width_pixels=1500,
+        height_pixels=1500,
+        processing_profile="WHITE_CANVAS_V1",
+        processing_metadata={"removedPixelBps": 4200},
+    )
+    session.add(processed)
+    session.commit()
+
+    stored = session.scalar(
+        select(ListingImageAsset).where(ListingImageAsset.asset_role == ListingImageRole.PROCESSED)
+    )
+    assert stored is not None
+    assert stored.source_image_asset_id == original.id
+    assert stored.width_pixels == 1500
+    assert stored.height_pixels == 1500
+    assert stored.processing_profile == "WHITE_CANVAS_V1"
+
+
+def test_processed_listing_image_requires_fixed_white_canvas_shape(session: Session) -> None:
+    session.add(
+        ListingImageAsset(
+            tenant_id=uuid.uuid4(),
+            listing_project_id=uuid.uuid4(),
+            opportunity_score_id=uuid.uuid4(),
+            created_by=uuid.uuid4(),
+            source_image_asset_id=uuid.uuid4(),
+            asset_role=ListingImageRole.PROCESSED,
+            object_key="seller-images/tenant/project/processed/image.jpg",
+            original_filename="image-white.jpg",
+            content_type="image/jpeg",
+            size_bytes=100_000,
+            content_sha256="e" * 64,
+            width_pixels=1200,
+            height_pixels=1200,
+            processing_profile="WHITE_CANVAS_V1",
+            processing_metadata={"removedPixelBps": 3000},
+        )
+    )
+
+    with pytest.raises(IntegrityError):
+        session.commit()

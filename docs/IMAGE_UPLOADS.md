@@ -27,7 +27,7 @@ second explicit entry when required.
 [
   {
     "AllowedOrigins": ["https://your-domain.example"],
-    "AllowedMethods": ["PUT"],
+    "AllowedMethods": ["GET", "PUT"],
     "AllowedHeaders": ["Content-Type"],
     "ExposeHeaders": ["ETag"],
     "MaxAgeSeconds": 3600
@@ -48,3 +48,6 @@ Set these for production and preview environments:
 
 For local Pages Function development, copy `apps/web/.dev.vars.example` to `apps/web/.dev.vars` and
 replace every placeholder. `.dev.vars` is ignored by Git.
+
+The explicit `GET` origin allows the authenticated browser to download a short-lived private
+original for local processing. It does not make the object or bucket public.

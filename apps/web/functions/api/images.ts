@@ -15,11 +15,17 @@ type ImageAsset = {
   image_asset_id: string;
   listing_project_id: string;
   opportunity_score_id: string;
+  source_image_asset_id?: string | null;
+  asset_role?: "ORIGINAL" | "PROCESSED";
   object_key: string;
   original_filename: string;
   content_type: string;
   size_bytes: number;
   content_sha256: string;
+  width_pixels?: number | null;
+  height_pixels?: number | null;
+  processing_profile?: string | null;
+  processing_metadata?: Record<string, unknown> | null;
   status: "PENDING_UPLOAD" | "UPLOADED";
   created_at: string;
   uploaded_at: string | null;
@@ -37,6 +43,19 @@ type SignRequest = {
 type CompleteRequest = {
   action: "complete";
   imageAssetId: string;
+};
+
+type ReadRequest = {
+  action: "read";
+  imageAssetId: string;
+};
+
+type ProcessedSignRequest = {
+  action: "signProcessed";
+  sourceImageAssetId: string;
+  sizeBytes: number;
+  sha256: string;
+  processingMetadata: Record<string, unknown>;
 };
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -192,6 +211,10 @@ async function beginUpload(
     return json({ asset, alreadyUploaded: true });
   }
 
+  return signedPutResponse(asset, env);
+}
+
+async function signedPutResponse(asset: ImageAsset, env: Env): Promise<Response> {
   const url = objectUrl(env, asset.object_key);
   url.searchParams.set("X-Amz-Expires", String(SIGNED_URL_SECONDS));
   const signedRequest = await r2Client(env).sign(url, {
@@ -207,6 +230,91 @@ async function beginUpload(
   });
 }
 
+async function beginProcessedUpload(
+  request: ProcessedSignRequest,
+  env: Env,
+  token: string,
+): Promise<Response> {
+  if (!UUID_PATTERN.test(request.sourceImageAssetId ?? "")) {
+    throw new RequestError("The source original is invalid.", 400);
+  }
+  if (!Number.isSafeInteger(request.sizeBytes)
+      || request.sizeBytes < 1
+      || request.sizeBytes > MAX_IMAGE_BYTES) {
+    throw new RequestError("The processed image must be no larger than 10 MB.", 400);
+  }
+  if (!SHA256_PATTERN.test(request.sha256 ?? "")) {
+    throw new RequestError("The processed image fingerprint is invalid.", 400);
+  }
+  if (!request.processingMetadata
+      || typeof request.processingMetadata !== "object"
+      || Array.isArray(request.processingMetadata)
+      || JSON.stringify(request.processingMetadata).length > 4_096) {
+    throw new RequestError("The processing record is invalid.", 400);
+  }
+  const assets = await supabaseRequest<ImageAsset[]>(
+    env,
+    token,
+    "/rest/v1/rpc/begin_tenant_processed_image_upload",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        selected_source_image_asset_id: request.sourceImageAssetId,
+        selected_size_bytes: request.sizeBytes,
+        selected_content_sha256: request.sha256,
+        selected_processing_metadata: request.processingMetadata,
+      }),
+    },
+  );
+  const asset = assets[0];
+  if (!asset) {
+    throw new RequestError("The processed image upload could not be allocated.", 500);
+  }
+  if (asset.status === "UPLOADED") {
+    return json({ asset, alreadyUploaded: true });
+  }
+  return signedPutResponse(asset, env);
+}
+
+async function readOriginal(
+  request: ReadRequest,
+  env: Env,
+  token: string,
+): Promise<Response> {
+  if (!UUID_PATTERN.test(request.imageAssetId ?? "")) {
+    throw new RequestError("The source original is invalid.", 400);
+  }
+  const query = new URLSearchParams({
+    select: "id,object_key,content_type,status,asset_role",
+    id: `eq.${request.imageAssetId}`,
+    asset_role: "eq.ORIGINAL",
+    status: "eq.UPLOADED",
+    limit: "1",
+  });
+  const rows = await supabaseRequest<Array<{
+    id: string;
+    object_key: string;
+    content_type: string;
+    status: string;
+    asset_role: string;
+  }>>(env, token, `/rest/v1/listing_image_assets?${query}`, { method: "GET" });
+  const asset = rows[0];
+  if (!asset) {
+    throw new RequestError("The uploaded original is unavailable for this workspace.", 404);
+  }
+  const url = objectUrl(env, asset.object_key);
+  url.searchParams.set("X-Amz-Expires", String(SIGNED_URL_SECONDS));
+  const signedRequest = await r2Client(env).sign(url, {
+    method: "GET",
+    aws: { signQuery: true },
+  });
+  return json({
+    downloadUrl: signedRequest.url,
+    contentType: asset.content_type,
+    expiresInSeconds: SIGNED_URL_SECONDS,
+  });
+}
+
 async function completeUpload(
   request: CompleteRequest,
   env: Env,
@@ -216,7 +324,7 @@ async function completeUpload(
     throw new RequestError("The image upload is invalid.", 400);
   }
   const query = new URLSearchParams({
-    select: "id,listing_project_id,opportunity_score_id,object_key,original_filename,content_type,size_bytes,content_sha256,status,created_at,uploaded_at",
+    select: "id,listing_project_id,opportunity_score_id,source_image_asset_id,asset_role,object_key,original_filename,content_type,size_bytes,content_sha256,width_pixels,height_pixels,processing_profile,processing_metadata,status,created_at,uploaded_at",
     id: `eq.${request.imageAssetId}`,
     limit: "1",
   });
@@ -259,19 +367,37 @@ async function completeUpload(
   if (!assets[0]) {
     throw new RequestError("The image upload could not be completed.", 500);
   }
-  return json({ asset: assets[0] });
+  return json({
+    asset: {
+      ...stored,
+      image_asset_id: stored.id,
+      status: "UPLOADED",
+      uploaded_at: assets[0].uploaded_at,
+    },
+  });
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     requireEnvironment(env);
     const token = bearerToken(request);
-    const body = (await request.json()) as SignRequest | CompleteRequest | null;
+    const body = (await request.json()) as
+      | SignRequest
+      | ProcessedSignRequest
+      | ReadRequest
+      | CompleteRequest
+      | null;
     if (!body || typeof body !== "object") {
       throw new RequestError("The image request is invalid.", 400);
     }
     if (body.action === "sign") {
       return await beginUpload(body, env, token);
+    }
+    if (body.action === "signProcessed") {
+      return await beginProcessedUpload(body, env, token);
+    }
+    if (body.action === "read") {
+      return await readOriginal(body, env, token);
     }
     if (body.action === "complete") {
       return await completeUpload(body, env, token);

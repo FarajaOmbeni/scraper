@@ -144,6 +144,7 @@ class ListingImageStatus(StrEnum):
 
 class ListingImageRole(StrEnum):
     ORIGINAL = "original"
+    PROCESSED = "processed"
 
 
 class CrawlRun(Base):
@@ -791,6 +792,13 @@ class ListingImageAsset(Base):
             name="fk_listing_image_project_identity",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_image_asset_id"],
+            ["listing_image_assets.tenant_id", "listing_image_assets.id"],
+            name="fk_listing_image_source_identity",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("tenant_id", "id", name="uq_listing_image_tenant_identity"),
         UniqueConstraint("object_key", name="uq_listing_image_object_key"),
         UniqueConstraint(
             "listing_project_id",
@@ -799,8 +807,18 @@ class ListingImageAsset(Base):
             name="uq_listing_image_project_content_role",
         ),
         CheckConstraint(
-            "asset_role IN ('ORIGINAL')",
+            "asset_role IN ('ORIGINAL', 'PROCESSED')",
             name="ck_listing_image_asset_role",
+        ),
+        CheckConstraint(
+            "(asset_role = 'ORIGINAL' AND source_image_asset_id IS NULL "
+            "AND width_pixels IS NULL AND height_pixels IS NULL "
+            "AND processing_profile IS NULL AND processing_metadata IS NULL) OR "
+            "(asset_role = 'PROCESSED' AND source_image_asset_id IS NOT NULL "
+            "AND width_pixels = 1500 AND height_pixels = 1500 "
+            "AND processing_profile = 'WHITE_CANVAS_V1' "
+            "AND processing_metadata IS NOT NULL)",
+            name="ck_listing_image_processing_shape",
         ),
         CheckConstraint(
             "status IN ('PENDING_UPLOAD', 'UPLOADED')",
@@ -831,6 +849,7 @@ class ListingImageAsset(Base):
     listing_project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     opportunity_score_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    source_image_asset_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     asset_role: Mapped[ListingImageRole] = mapped_column(
         Enum(ListingImageRole, native_enum=False),
         nullable=False,
@@ -846,6 +865,10 @@ class ListingImageAsset(Base):
     content_type: Mapped[str] = mapped_column(String(32), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    width_pixels: Mapped[int | None] = mapped_column(Integer)
+    height_pixels: Mapped[int | None] = mapped_column(Integer)
+    processing_profile: Mapped[str | None] = mapped_column(String(32))
+    processing_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     etag: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow

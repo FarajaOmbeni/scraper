@@ -5,6 +5,11 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react
 
 import { RESEARCH_CATEGORIES } from "@/lib/categories";
 import {
+  LISTING_IMAGE_SIZE,
+  processListingImage,
+  type ProcessedListingImage,
+} from "@/lib/image-processing";
+import {
   explanationText,
   feeLabel,
   formatMoney,
@@ -501,13 +506,22 @@ type UploadApiAsset = Omit<ListingImageAsset, "id"> & { image_asset_id: string }
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-async function imageDigest(file: File): Promise<string> {
+async function imageDigest(file: Blob): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function imageAssetFromApi(asset: UploadApiAsset): ListingImageAsset {
-  return { ...asset, id: asset.image_asset_id };
+  return {
+    ...asset,
+    id: asset.image_asset_id,
+    source_image_asset_id: asset.source_image_asset_id ?? null,
+    asset_role: asset.asset_role ?? "ORIGINAL",
+    width_pixels: asset.width_pixels ?? null,
+    height_pixels: asset.height_pixels ?? null,
+    processing_profile: asset.processing_profile ?? null,
+    processing_metadata: asset.processing_metadata ?? null,
+  };
 }
 
 function ImageUploadPanel({
@@ -525,13 +539,20 @@ function ImageUploadPanel({
   const [previewUrl, setPreviewUrl] = useState<string>();
   const [stage, setStage] = useState<UploadStage>("idle");
   const [message, setMessage] = useState<string>();
+  const [processedImage, setProcessedImage] = useState<ProcessedListingImage>();
+  const [processedPreviewUrl, setProcessedPreviewUrl] = useState<string>();
+  const [processingSourceId, setProcessingSourceId] = useState<string>();
+  const [processingStage, setProcessingStage] = useState<
+    "idle" | "loading" | "processing" | "review" | "saving" | "done" | "error"
+  >("idle");
+  const [processingMessage, setProcessingMessage] = useState<string>();
 
   useEffect(() => {
     let active = true;
     void getSupabaseBrowserClient()
       .from("listing_image_assets")
       .select(
-        "id,listing_project_id,opportunity_score_id,original_filename,content_type,size_bytes,content_sha256,status,created_at,uploaded_at",
+        "id,listing_project_id,opportunity_score_id,source_image_asset_id,asset_role,original_filename,content_type,size_bytes,content_sha256,width_pixels,height_pixels,processing_profile,processing_metadata,status,created_at,uploaded_at",
       )
       .eq("listing_project_id", listingProject.listing_project_id)
       .order("created_at", { ascending: true })
@@ -556,6 +577,13 @@ function ImageUploadPanel({
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     },
     [previewUrl],
+  );
+
+  useEffect(
+    () => () => {
+      if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
+    },
+    [processedPreviewUrl],
   );
 
   function chooseFile(selected: File | undefined) {
@@ -656,7 +684,103 @@ function ImageUploadPanel({
     }
   }
 
+  async function prepareListingImage(asset: ListingImageAsset) {
+    if (asset.asset_role !== "ORIGINAL" || asset.status !== "UPLOADED") return;
+    if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
+    setProcessedPreviewUrl(undefined);
+    setProcessedImage(undefined);
+    setProcessingSourceId(asset.id);
+    setProcessingMessage(undefined);
+    try {
+      setProcessingStage("loading");
+      const signed = await apiRequest<{ downloadUrl: string; contentType: string }>({
+        action: "read",
+        imageAssetId: asset.id,
+      });
+      const response = await fetch(signed.downloadUrl);
+      if (!response.ok) {
+        throw new Error("The private original could not be loaded from R2.");
+      }
+      setProcessingStage("processing");
+      const result = await processListingImage(await response.blob());
+      setProcessedImage(result);
+      setProcessedPreviewUrl(URL.createObjectURL(result.blob));
+      setProcessingStage("review");
+      setProcessingMessage(
+        "Review the cutout edges and product details before retaining this listing image.",
+      );
+    } catch (error) {
+      setProcessingStage("error");
+      setProcessingMessage(
+        error instanceof Error ? error.message : "The listing image could not be prepared.",
+      );
+    }
+  }
+
+  async function retainProcessedImage() {
+    if (!processedImage || !processingSourceId || processingStage === "saving") return;
+    try {
+      setProcessingStage("saving");
+      setProcessingMessage("Fingerprinting and retaining the approved derivative…");
+      const sha256 = await imageDigest(processedImage.blob);
+      const signed = await apiRequest<{
+        asset: UploadApiAsset;
+        alreadyUploaded: boolean;
+        uploadUrl?: string;
+      }>({
+        action: "signProcessed",
+        sourceImageAssetId: processingSourceId,
+        sizeBytes: processedImage.blob.size,
+        sha256,
+        processingMetadata: processedImage.metadata,
+      });
+      let completed = signed.asset;
+      if (!signed.alreadyUploaded) {
+        if (!signed.uploadUrl) throw new Error("The derivative upload URL was not returned.");
+        const upload = await fetch(signed.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "image/jpeg" },
+          body: processedImage.blob,
+        });
+        if (!upload.ok) throw new Error("R2 rejected the processed listing image.");
+        const verified = await apiRequest<{ asset: UploadApiAsset }>({
+          action: "complete",
+          imageAssetId: signed.asset.image_asset_id,
+        });
+        completed = verified.asset;
+      }
+      const normalized = imageAssetFromApi(completed);
+      setAssets((current) => [
+        ...current.filter((asset) => asset.id !== normalized.id),
+        normalized,
+      ]);
+      setProcessingStage("done");
+      setProcessingMessage(
+        signed.alreadyUploaded
+          ? "This listing-ready derivative was already retained."
+          : "Listing-ready 1500 × 1500 image retained in R2.",
+      );
+    } catch (error) {
+      setProcessingStage("error");
+      setProcessingMessage(
+        error instanceof Error ? error.message : "The processed image could not be retained.",
+      );
+    }
+  }
+
+  function discardProcessedPreview() {
+    if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
+    setProcessedPreviewUrl(undefined);
+    setProcessedImage(undefined);
+    setProcessingSourceId(undefined);
+    setProcessingStage("idle");
+    setProcessingMessage(undefined);
+  }
+
   const busy = ["fingerprinting", "signing", "uploading", "verifying"].includes(stage);
+  const processingBusy = ["loading", "processing", "saving"].includes(processingStage);
+  const originals = assets.filter((asset) => asset.asset_role === "ORIGINAL");
+  const processedAssets = assets.filter((asset) => asset.asset_role === "PROCESSED");
   const stageLabel: Record<UploadStage, string> = {
     idle: "Ready for an original",
     fingerprinting: "Fingerprinting locally…",
@@ -679,7 +803,7 @@ function ImageUploadPanel({
             Add the first product image.
           </h5>
         </div>
-        <span>{assets.filter((asset) => asset.status === "UPLOADED").length} retained</span>
+        <span>{originals.length} original · {processedAssets.length} ready</span>
       </div>
       <p className="image-upload-explainer">
         JPEG, PNG or WebP · 10 MB maximum. The original stays private and is preserved before any
@@ -729,10 +853,10 @@ function ImageUploadPanel({
       {assetsState === "loading" ? (
         <p className="project-feedback">Reading retained originals…</p>
       ) : null}
-      {assets.length > 0 ? (
+      {originals.length > 0 ? (
         <ul className="image-asset-list" aria-label="Retained original images">
-          {assets.map((asset) => (
-            <li key={asset.id}>
+          {originals.map((asset) => (
+            <li className="original-asset" key={asset.id}>
               <span aria-hidden="true">IMG</span>
               <div>
                 <strong>{asset.original_filename}</strong>
@@ -742,9 +866,104 @@ function ImageUploadPanel({
                 </small>
               </div>
               <i>{asset.content_sha256.slice(0, 8)}</i>
+              <button
+                type="button"
+                disabled={asset.status !== "UPLOADED" || processingBusy}
+                onClick={() => void prepareListingImage(asset)}
+              >
+                {processingBusy && processingSourceId === asset.id
+                  ? "Preparing…"
+                  : processedAssets.some((item) => item.source_image_asset_id === asset.id)
+                    ? "Prepare again"
+                    : "Prepare 1500²"}
+              </button>
             </li>
           ))}
         </ul>
+      ) : null}
+      {processingStage !== "idle" ? (
+        <div className={`processing-workbench ${processingStage}`}>
+          <div className="processing-workbench-heading">
+            <div>
+              <p className="kicker">Local image bench</p>
+              <h6>
+                {processingStage === "loading"
+                  ? "Opening the private original…"
+                  : processingStage === "processing"
+                    ? "Separating subject from backdrop…"
+                    : "Review the white-canvas result."}
+              </h6>
+            </div>
+            <span>On this device</span>
+          </div>
+          {processingBusy && !processedPreviewUrl ? (
+            <div className="processing-progress" role="status" aria-live="polite">
+              <i aria-hidden="true" />
+              <span>
+                <strong>{processingStage === "loading" ? "Decrypting the route" : "Building 2.25 million pixels"}</strong>
+                <small>Keep this sheet open while the browser works.</small>
+              </span>
+            </div>
+          ) : null}
+          {processedPreviewUrl && processedImage ? (
+            <div className="processed-review">
+              <div className="processed-preview-frame">
+                {/* This is the local derivative awaiting explicit retention. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={processedPreviewUrl} alt="Processed product on a pure-white square canvas" />
+                <span>{LISTING_IMAGE_SIZE} × {LISTING_IMAGE_SIZE}</span>
+              </div>
+              <div className="processing-facts">
+                <div><span>Output</span><strong>JPEG · pure white</strong></div>
+                <div><span>Backdrop removed</span><strong>{Math.round(processedImage.metadata.removedPixelBps / 100)}%</strong></div>
+                <div><span>Privacy</span><strong>Processed locally</strong></div>
+              </div>
+              <p>
+                Edge cleanup works best against a plain, contrasting backdrop. Zoom in visually:
+                fine cables, translucent pieces and similarly coloured backgrounds may need a new
+                source photo.
+              </p>
+              <div className="processed-review-actions">
+                <button
+                  type="button"
+                  disabled={processingStage === "saving"}
+                  onClick={discardProcessedPreview}
+                >
+                  {processingStage === "done" ? "Close preview" : "Discard preview"}
+                </button>
+                <button
+                  type="button"
+                  disabled={processingStage === "saving" || processingStage === "done"}
+                  onClick={() => void retainProcessedImage()}
+                >
+                  {processingStage === "saving" ? "Retaining…" : processingStage === "done" ? "Retained" : "Approve & retain"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {processingMessage ? (
+            <p
+              className={processingStage === "error" ? "workflow-error" : "workflow-message"}
+              role={processingStage === "error" ? "alert" : "status"}
+            >
+              {processingMessage}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {processedAssets.length > 0 ? (
+        <div className="processed-asset-register">
+          <p className="kicker">Listing-ready register</p>
+          <ul aria-label="Listing-ready processed images">
+            {processedAssets.map((asset) => (
+              <li key={asset.id}>
+                <span aria-hidden="true">✓</span>
+                <div><strong>{asset.original_filename}</strong><small>{asset.width_pixels} × {asset.height_pixels} · white canvas retained</small></div>
+                <i>{asset.content_sha256.slice(0, 8)}</i>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </section>
   );
@@ -1211,7 +1430,7 @@ function OpportunityDetail({
                 <ol className="identity-chain" aria-label="Recommendation identity chain">
                   <li className="complete"><span>01</span><strong>Recommendation</strong><small>Locked</small></li>
                   <li className="complete"><span>02</span><strong>Sourcing</strong><small>Linked</small></li>
-                  <li className={listingProject ? "current" : ""}><span>03</span><strong>Images</strong><small>Next</small></li>
+                  <li className={listingProject ? "current" : ""}><span>03</span><strong>Images</strong><small>{listingProject ? "In progress" : "Next"}</small></li>
                   <li><span>04</span><strong>Listing</strong><small>Follows</small></li>
                 </ol>
                 {projectState === "loading" ? (
