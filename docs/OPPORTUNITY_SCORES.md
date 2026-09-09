@@ -33,6 +33,11 @@ Each record retains the feature snapshot, observation identifiers, fee-rule iden
 component explanations, maturity, confidence grade and warnings. Database and SQLAlchemy guards make
 the records append-only. A formula change must create a new algorithm version.
 
+Version 2 also retains the exact applied-fee breakdown plus marketplace-fee, return-allowance and
+cancellation-allowance totals in `component_inputs`. These immutable inputs let the customer-facing
+calculator vary the target profit while keeping the fee evidence anchored to the recommendation the
+seller actually opened. Missing fee evidence leaves these values null and disables the calculator.
+
 ## Operation
 
 Generate scores for the current feature date or safely recheck two dates:

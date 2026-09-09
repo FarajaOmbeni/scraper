@@ -88,6 +88,10 @@ class _Candidate:
     competition_raw: float
     margin_raw: float | None
     maximum_landed_cost_minor: int | None
+    marketplace_fee_minor: int | None
+    return_allowance_minor: int | None
+    cancellation_allowance_minor: int | None
+    applied_fees: tuple[dict[str, object], ...]
     fee_rule_ids: tuple[str, ...]
     margin_warning: str | None
 
@@ -416,6 +420,10 @@ def generate_scores_for_date(
         else:
             category_key, category_name = score_category_identity(observation.category_path)
         maximum_cost: int | None = None
+        marketplace_fee_minor: int | None = None
+        return_allowance_minor: int | None = None
+        cancellation_allowance_minor: int | None = None
+        applied_fees: tuple[dict[str, object], ...] = ()
         margin_raw: float | None = None
         fee_rule_ids: tuple[str, ...] = ()
         margin_warning: str | None = None
@@ -435,6 +443,22 @@ def generate_scores_for_date(
                 risk=risk,
             )
             maximum_cost = maximum.maximum_landed_cost_minor
+            marketplace_fee_minor = maximum.breakdown.marketplace_fee_minor
+            return_allowance_minor = maximum.breakdown.return_allowance_minor
+            cancellation_allowance_minor = maximum.breakdown.cancellation_allowance_minor
+            applied_fees = tuple(
+                {
+                    "charge_type": fee.charge_type.value,
+                    "calculation_type": fee.calculation_type.value,
+                    "amount_minor": fee.amount_minor,
+                    "rate_bps": fee.rate_bps,
+                    "category_key": fee.category_key,
+                    "rule_id": str(fee.rule_id),
+                    "import_batch_id": str(fee.import_batch_id),
+                    "source_reference": fee.source_reference,
+                }
+                for fee in maximum.breakdown.applied_fees
+            )
             margin_raw = maximum_cost / snapshot.current_price_minor
             fee_rule_ids = tuple(str(fee.rule_id) for fee in maximum.breakdown.applied_fees)
         except (FeeDataUnavailableError, PricingCalculationError) as error:
@@ -451,6 +475,10 @@ def generate_scores_for_date(
                 competition_raw=-math.log(max(1, snapshot.current_price_minor)),
                 margin_raw=margin_raw,
                 maximum_landed_cost_minor=maximum_cost,
+                marketplace_fee_minor=marketplace_fee_minor,
+                return_allowance_minor=return_allowance_minor,
+                cancellation_allowance_minor=cancellation_allowance_minor,
+                applied_fees=applied_fees,
                 fee_rule_ids=fee_rule_ids,
                 margin_warning=margin_warning,
             )
@@ -520,6 +548,10 @@ def generate_scores_for_date(
                     "demand_raw": candidate.demand_raw,
                     "competition_price_minor": candidate.snapshot.current_price_minor,
                     "margin_headroom_ratio": candidate.margin_raw,
+                    "marketplace_fee_minor": candidate.marketplace_fee_minor,
+                    "return_allowance_minor": candidate.return_allowance_minor,
+                    "cancellation_allowance_minor": candidate.cancellation_allowance_minor,
+                    "applied_fees": list(candidate.applied_fees),
                     "history_days": candidate.snapshot.calendar_history_days,
                     "feature_algorithm_version": candidate.snapshot.algorithm_version,
                     "feature_coverage_bps": (

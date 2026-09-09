@@ -34,6 +34,8 @@ npm run dev --prefix apps/web
 The working product name in this first shell is **SokoScope**. The app uses passwordless Supabase
 Auth, creates an RLS-isolated seller workspace, lets the seller select the five reviewed research
 categories, and presents publishable opportunities with their price history and score evidence.
+Sellers can adjust a target margin and see the resulting maximum landed buying cost with a
+traceable fee/risk allocation when verified fee data is attached to that recommendation.
 `npm run build --prefix apps/web` creates a static `apps/web/out` deployment for Cloudflare Pages.
 Never put a Supabase service-role key in the web environment.
 
@@ -181,6 +183,8 @@ The customer dashboard reads those results through tenant-scoped RPCs rather tha
 browser access to shared crawler tables. See
 [`docs/RESEARCH_DASHBOARD.md`](docs/RESEARCH_DASHBOARD.md) for the returned evidence and security
 contract.
+The interactive pre-sourcing calculation is documented in
+[`docs/BUYING_SCENARIOS.md`](docs/BUYING_SCENARIOS.md).
 
 ## MVP tenant foundation
 

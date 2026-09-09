@@ -125,7 +125,7 @@ publishable browser key. In Cloudflare Pages:
 4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as build variables.
 5. Set the Supabase Auth site URL to the deployed origin and add
    `https://your-domain.example/auth/callback/` to its redirect allow-list.
-6. Confirm migrations `20260908_0012` and `20260908_0013` have run before onboarding a user.
+6. Confirm migrations `20260908_0012` through `20260908_0014` have run before onboarding a user.
 
 Create one real Auth test user, complete onboarding, then repeat the isolation check in
 [`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the
@@ -133,6 +133,9 @@ publishable key; a service-role key in Pages variables or generated assets is a 
 After onboarding, the research desk should either show tenant-filtered publishable opportunities or
 the explicit collection/preparing state. A direct browser query to `opportunity_scores` or the raw
 observation tables must be denied; the two research RPCs are the browser read boundary.
+For a recommendation with verified fee evidence, change the target margin and confirm the buying
+ceiling recalculates. The `calculate_tenant_buying_scenario` RPC must reject the same score when
+called under a user outside the tenant.
 
 ## 7. Cohort rotation and reset
 

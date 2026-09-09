@@ -212,6 +212,28 @@ def test_scores_are_versioned_category_relative_explainable_and_idempotent() -> 
         assert all(len(score.explanations) == 5 for score in scores)
         assert all(score.source_observation_ids for score in scores)
         assert all(score.maximum_landed_cost_minor is not None for score in scores)
+        assert all(score.component_inputs["marketplace_fee_minor"] is not None for score in scores)
+        assert all(score.component_inputs["return_allowance_minor"] is not None for score in scores)
+        assert all(
+            score.component_inputs["cancellation_allowance_minor"] is not None for score in scores
+        )
+        assert all(len(score.component_inputs["applied_fees"]) == 4 for score in scores)
+        assert {fee["charge_type"] for fee in scores[0].component_inputs["applied_fees"]} == {
+            "commission",
+            "shipping_contribution",
+            "order_processing",
+            "packaging",
+        }
+        for score in scores:
+            required_profit = (score.market_price_minor * score.target_margin_bps + 9_999) // 10_000
+            reconstructed_maximum = (
+                score.market_price_minor
+                - score.component_inputs["marketplace_fee_minor"]
+                - score.component_inputs["return_allowance_minor"]
+                - score.component_inputs["cancellation_allowance_minor"]
+                - required_profit
+            )
+            assert reconstructed_maximum == score.maximum_landed_cost_minor
 
         scores[0].weighted_score_bps = 1
         with pytest.raises(ImmutableObservationError, match="append-only"):
@@ -237,6 +259,8 @@ def test_insufficient_history_and_missing_fees_are_explicit() -> None:
         assert score.publishable is False
         assert score.weighted_score_bps is None
         assert score.margin_headroom_score_bps is None
+        assert score.component_inputs["marketplace_fee_minor"] is None
+        assert score.component_inputs["applied_fees"] == []
         assert score.confidence_grade == ScoreConfidenceGrade.INSUFFICIENT
         assert {warning["code"] for warning in score.warnings} >= {
             "insufficient_history",

@@ -428,7 +428,8 @@ Work:
   RPCs that return only the latest publishable score version for selected markets.
 - [x] Show market price range, component scores, data freshness and confidence, with an explicit
   preparing state while no recommendation has crossed the publication boundary.
-- [ ] Build target-margin and maximum-buy-cost scenarios.
+- [x] Build target-margin and maximum-buy-cost scenarios from the exact immutable recommendation,
+  retaining its verified fee/risk deductions and refusing to estimate when they are unavailable.
 - [ ] Let users enter actual landed cost and compare price scenarios.
 - [ ] Store saved opportunities and sourcing status.
 - [ ] Carry the selected recommendation ID through sourcing, imaging and listing so the product is

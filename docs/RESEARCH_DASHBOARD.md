@@ -48,3 +48,6 @@ non-member.
 
 Saved rows continue through the `saved_opportunities` RLS policies. An insert must use the JWT user's
 UUID as `created_by` and can reference only a publishable score.
+
+The buying-cost panel calls `calculate_tenant_buying_scenario` with the same tenant and score IDs.
+See [`BUYING_SCENARIOS.md`](BUYING_SCENARIOS.md) for its immutable-input and rounding contract.

@@ -58,6 +58,30 @@ export type HistoryPoint = {
   extraction_confidence: number;
 };
 
+export type AppliedScenarioFee = {
+  charge_type: string;
+  calculation_type: string;
+  amount_minor: number;
+  rate_bps: number | null;
+  category_key: string;
+};
+
+export type BuyingScenario = {
+  opportunity_score_id: string;
+  algorithm_version: string;
+  listing_price_minor: number;
+  currency: string;
+  target_margin_bps: number;
+  required_profit_minor: number;
+  marketplace_fee_minor: number;
+  return_allowance_minor: number;
+  cancellation_allowance_minor: number;
+  maximum_landed_cost_minor: number;
+  feasible: boolean;
+  applied_fees: AppliedScenarioFee[];
+  fee_rule_ids: string[];
+};
+
 export function formatMoney(valueMinor: number | null, currency: string): string {
   if (valueMinor === null) {
     return "Not available";
@@ -79,6 +103,16 @@ export function sentenceCase(value: string | null): string {
   }
   const spaced = value.toLowerCase().replaceAll("_", " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export function feeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    commission: "Commission",
+    shipping_contribution: "Shipping contribution",
+    order_processing: "Order processing",
+    packaging: "Packaging",
+  };
+  return labels[value.toLowerCase()] ?? sentenceCase(value);
 }
 
 export function relativeFreshness(timestamp: string, now = Date.now()): string {

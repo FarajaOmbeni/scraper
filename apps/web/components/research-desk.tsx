@@ -1,15 +1,17 @@
 "use client";
 
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { RESEARCH_CATEGORIES } from "@/lib/categories";
 import {
   explanationText,
+  feeLabel,
   formatMoney,
   formatScore,
   relativeFreshness,
   sentenceCase,
+  type BuyingScenario,
   type HistoryPoint,
   type Opportunity,
 } from "@/lib/research";
@@ -95,6 +97,208 @@ function HistoryPlot({ points, currency }: { points: HistoryPoint[]; currency: s
         <span>{points.at(-1)?.observation_date}</span>
       </div>
     </div>
+  );
+}
+
+function BuyingScenarioPanel({
+  opportunity,
+  tenantId,
+}: {
+  opportunity: Opportunity;
+  tenantId: string;
+}) {
+  const startingMargin = Math.round(opportunity.target_margin_bps / 100);
+  const scenarioAvailable = opportunity.maximum_landed_cost_minor !== null;
+  const [targetMargin, setTargetMargin] = useState(String(startingMargin));
+  const [scenario, setScenario] = useState<BuyingScenario>();
+  const [scenarioState, setScenarioState] = useState<
+    "loading" | "ready" | "unavailable" | "error"
+  >(scenarioAvailable ? "loading" : "unavailable");
+  const [scenarioError, setScenarioError] = useState<string>();
+
+  useEffect(() => {
+    if (!scenarioAvailable) return;
+    let active = true;
+    void getSupabaseBrowserClient()
+      .rpc("calculate_tenant_buying_scenario", {
+        selected_tenant_id: tenantId,
+        selected_score_id: opportunity.opportunity_score_id,
+        selected_target_margin_bps: opportunity.target_margin_bps,
+      })
+      .then((result) => {
+        if (!active) return;
+        if (result.error || !result.data?.[0]) {
+          setScenarioError(result.error?.message ?? "The pricing scenario is unavailable.");
+          setScenarioState("error");
+          return;
+        }
+        setScenario(result.data[0] as BuyingScenario);
+        setScenarioState("ready");
+      });
+    return () => {
+      active = false;
+    };
+  }, [opportunity.opportunity_score_id, opportunity.target_margin_bps, scenarioAvailable, tenantId]);
+
+  async function calculate(percent: number) {
+    if (!Number.isInteger(percent) || percent < 0 || percent >= 100) {
+      setScenarioError("Enter a whole-number margin between 0 and 99 percent.");
+      setScenarioState("error");
+      return;
+    }
+    setTargetMargin(String(percent));
+    setScenarioError(undefined);
+    setScenarioState("loading");
+    const result = await getSupabaseBrowserClient().rpc("calculate_tenant_buying_scenario", {
+      selected_tenant_id: tenantId,
+      selected_score_id: opportunity.opportunity_score_id,
+      selected_target_margin_bps: percent * 100,
+    });
+    if (result.error || !result.data?.[0]) {
+      setScenarioError(result.error?.message ?? "The pricing scenario is unavailable.");
+      setScenarioState("error");
+      return;
+    }
+    setScenario(result.data[0] as BuyingScenario);
+    setScenarioState("ready");
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void calculate(Number(targetMargin));
+  }
+
+  const allocation = scenario
+    ? [
+        ["Maximum landed cost", scenario.maximum_landed_cost_minor, "landed"],
+        ["Marketplace fees", scenario.marketplace_fee_minor, "fees"],
+        ["Return allowance", scenario.return_allowance_minor, "returns"],
+        ["Cancellation allowance", scenario.cancellation_allowance_minor, "cancellations"],
+        ["Target profit", scenario.required_profit_minor, "profit"],
+      ] as const
+    : [];
+
+  return (
+    <section className="scenario-section" aria-labelledby="scenario-title">
+      <div className="detail-section-heading">
+        <div>
+          <p className="kicker">Buying ceiling</p>
+          <h3 id="scenario-title">Set your target margin</h3>
+        </div>
+        <span>Observed price anchored</span>
+      </div>
+      <p className="scenario-intro">
+        Start from {formatMoney(opportunity.market_price_minor, opportunity.currency)}, then choose
+        the profit buffer you want to protect. The fee and risk deductions stay tied to this exact
+        recommendation.
+      </p>
+
+      {scenarioAvailable ? (
+        <>
+          <div className="margin-presets" aria-label="Suggested target margins">
+            {[15, 20, 25, 30].map((percent) => (
+              <button
+                type="button"
+                key={percent}
+                className={Number(targetMargin) === percent ? "active" : ""}
+                disabled={scenarioState === "loading"}
+                onClick={() => void calculate(percent)}
+              >
+                {percent}%
+              </button>
+            ))}
+          </div>
+          <form className="custom-margin" onSubmit={submit}>
+            <label htmlFor={`target-margin-${opportunity.opportunity_score_id}`}>Custom margin</label>
+            <div>
+              <input
+                id={`target-margin-${opportunity.opportunity_score_id}`}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max="99"
+                step="1"
+                value={targetMargin}
+                onChange={(event) => setTargetMargin(event.target.value)}
+                aria-describedby="margin-help"
+              />
+              <span>%</span>
+              <button type="submit" disabled={scenarioState === "loading"}>Calculate</button>
+            </div>
+            <small id="margin-help">Whole percentages from 0 to 99.</small>
+          </form>
+
+          {scenarioState === "loading" ? (
+            <div className="scenario-loading" aria-live="polite">Recalculating the buying ceiling…</div>
+          ) : null}
+          {scenarioState === "error" ? (
+            <div className="scenario-error" role="alert">
+              <strong>Scenario could not be calculated</strong>
+              <p>{scenarioError}</p>
+            </div>
+          ) : null}
+          {scenarioState === "ready" && scenario ? (
+            <div className="scenario-result" aria-live="polite">
+              <div className="ceiling-result">
+                <span>Keep your landed cost at or below</span>
+                <strong>{formatMoney(scenario.maximum_landed_cost_minor, scenario.currency)}</strong>
+                <p>
+                  {scenario.feasible
+                    ? `This protects a ${formatScore(scenario.target_margin_bps)} target margin at the observed selling price.`
+                    : "The selected margin is not feasible at this selling price, even before inventory cost."}
+                </p>
+              </div>
+              <div className="allocation-bar" aria-label="Observed price allocation">
+                {allocation.map(([label, amount, className]) => (
+                  <i
+                    key={label}
+                    className={className}
+                    style={{ width: `${Math.max(0, amount / scenario.listing_price_minor) * 100}%` }}
+                    title={`${label}: ${formatMoney(amount, scenario.currency)}`}
+                  />
+                ))}
+              </div>
+              <div className="allocation-list">
+                {allocation.map(([label, amount, className]) => (
+                  <div key={label}>
+                    <i className={className} />
+                    <span>{label}</span>
+                    <strong>{formatMoney(amount, scenario.currency)}</strong>
+                  </div>
+                ))}
+              </div>
+              <details className="fee-details">
+                <summary>Marketplace fee detail</summary>
+                {scenario.applied_fees.map((fee) => (
+                  <div key={fee.charge_type}>
+                    <span>
+                      {feeLabel(fee.charge_type)}
+                      {fee.rate_bps === null ? "" : ` · ${formatScore(fee.rate_bps)}`}
+                    </span>
+                    <strong>{formatMoney(fee.amount_minor, scenario.currency)}</strong>
+                  </div>
+                ))}
+              </details>
+              <small className="scenario-version">
+                Based on {scenario.fee_rule_ids.length} verified fee rules · {scenario.algorithm_version}
+              </small>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="scenario-unavailable">
+          <span aria-hidden="true">○</span>
+          <div>
+            <strong>Verified fee schedule required</strong>
+            <p>
+              This recommendation has no reviewed fee rules attached, so SokoScope will not guess
+              a buying ceiling. The calculator unlocks automatically after an operator imports the
+              verified schedule and the next score is generated.
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -227,6 +431,8 @@ function OpportunityDetail({
             <small>At {formatScore(opportunity.target_margin_bps)} target margin</small>
           </div>
         </section>
+
+        <BuyingScenarioPanel opportunity={opportunity} tenantId={workspace.id} />
 
         <section className="history-section">
           <div className="detail-section-heading">
