@@ -34,6 +34,19 @@ export type ListingProject = {
   updated_at: string;
 };
 
+export type ListingImageAsset = {
+  id: string;
+  listing_project_id: string;
+  opportunity_score_id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  content_sha256: string;
+  status: "PENDING_UPLOAD" | "UPLOADED";
+  created_at: string;
+  uploaded_at: string | null;
+};
+
 export type Opportunity = {
   opportunity_score_id: string;
   listing_id: string;

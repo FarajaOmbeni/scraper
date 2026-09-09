@@ -15,6 +15,7 @@ import {
   type BuyingScenario,
   type HistoryPoint,
   type LandedCostScenario,
+  type ListingImageAsset,
   type ListingProject,
   type Opportunity,
   type SavedOpportunityWorkflow,
@@ -482,6 +483,269 @@ function BuyingScenarioPanel({
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+type UploadStage =
+  | "idle"
+  | "fingerprinting"
+  | "signing"
+  | "uploading"
+  | "verifying"
+  | "done"
+  | "error";
+
+type UploadApiAsset = Omit<ListingImageAsset, "id"> & { image_asset_id: string };
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+async function imageDigest(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function imageAssetFromApi(asset: UploadApiAsset): ListingImageAsset {
+  return { ...asset, id: asset.image_asset_id };
+}
+
+function ImageUploadPanel({
+  listingProject,
+  session,
+  onProjectImaging,
+}: {
+  listingProject: ListingProject;
+  session: Session;
+  onProjectImaging: () => void;
+}) {
+  const [assets, setAssets] = useState<ListingImageAsset[]>([]);
+  const [assetsState, setAssetsState] = useState<LoadState>("loading");
+  const [file, setFile] = useState<File>();
+  const [previewUrl, setPreviewUrl] = useState<string>();
+  const [stage, setStage] = useState<UploadStage>("idle");
+  const [message, setMessage] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    void getSupabaseBrowserClient()
+      .from("listing_image_assets")
+      .select(
+        "id,listing_project_id,opportunity_score_id,original_filename,content_type,size_bytes,content_sha256,status,created_at,uploaded_at",
+      )
+      .eq("listing_project_id", listingProject.listing_project_id)
+      .order("created_at", { ascending: true })
+      .then((result) => {
+        if (!active) return;
+        if (result.error) {
+          setMessage(result.error.message);
+          setStage("error");
+          setAssetsState("error");
+          return;
+        }
+        setAssets((result.data ?? []) as ListingImageAsset[]);
+        setAssetsState("ready");
+      });
+    return () => {
+      active = false;
+    };
+  }, [listingProject.listing_project_id]);
+
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl],
+  );
+
+  function chooseFile(selected: File | undefined) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(undefined);
+    setFile(undefined);
+    setStage("idle");
+    setMessage(undefined);
+    if (!selected) return;
+    if (!ACCEPTED_IMAGE_TYPES.has(selected.type)) {
+      setStage("error");
+      setMessage("Use a JPEG, PNG, or WebP image.");
+      return;
+    }
+    if (selected.size < 1 || selected.size > MAX_IMAGE_BYTES) {
+      setStage("error");
+      setMessage("Choose an image between 1 byte and 10 MB.");
+      return;
+    }
+    setFile(selected);
+    setPreviewUrl(URL.createObjectURL(selected));
+  }
+
+  async function apiRequest<T>(body: object): Promise<T> {
+    const response = await fetch("/api/images", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const result = (await response.json().catch(() => ({}))) as T & { error?: string };
+    if (!response.ok) {
+      throw new Error(result.error ?? "Image storage is temporarily unavailable.");
+    }
+    return result;
+  }
+
+  async function uploadImage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file || ["fingerprinting", "signing", "uploading", "verifying"].includes(stage)) {
+      return;
+    }
+    try {
+      setMessage(undefined);
+      setStage("fingerprinting");
+      const sha256 = await imageDigest(file);
+      setStage("signing");
+      const signed = await apiRequest<{
+        asset: UploadApiAsset;
+        alreadyUploaded: boolean;
+        uploadUrl?: string;
+      }>({
+        action: "sign",
+        listingProjectId: listingProject.listing_project_id,
+        originalFilename: file.name,
+        contentType: file.type,
+        sizeBytes: file.size,
+        sha256,
+      });
+
+      let completed = signed.asset;
+      if (!signed.alreadyUploaded) {
+        if (!signed.uploadUrl) throw new Error("The signed upload URL was not returned.");
+        setStage("uploading");
+        const upload = await fetch(signed.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": file.type },
+          body: file,
+        });
+        if (!upload.ok) {
+          throw new Error("R2 rejected the image. Try the upload again.");
+        }
+        setStage("verifying");
+        const verified = await apiRequest<{ asset: UploadApiAsset }>({
+          action: "complete",
+          imageAssetId: signed.asset.image_asset_id,
+        });
+        completed = verified.asset;
+      }
+
+      const normalized = imageAssetFromApi(completed);
+      setAssets((current) => [
+        ...current.filter((asset) => asset.id !== normalized.id),
+        normalized,
+      ]);
+      setStage("done");
+      setMessage(
+        signed.alreadyUploaded
+          ? "This original was already retained."
+          : "Original retained securely in R2.",
+      );
+      onProjectImaging();
+    } catch (error) {
+      setStage("error");
+      setMessage(error instanceof Error ? error.message : "The image could not be uploaded.");
+    }
+  }
+
+  const busy = ["fingerprinting", "signing", "uploading", "verifying"].includes(stage);
+  const stageLabel: Record<UploadStage, string> = {
+    idle: "Ready for an original",
+    fingerprinting: "Fingerprinting locally…",
+    signing: "Securing a private upload…",
+    uploading: "Uploading original to R2…",
+    verifying: "Verifying stored object…",
+    done: "Original retained",
+    error: "Upload needs attention",
+  };
+
+  return (
+    <section
+      className="image-upload-panel"
+      aria-labelledby={`image-upload-${listingProject.listing_project_id}`}
+    >
+      <div className="image-upload-heading">
+        <div>
+          <p className="kicker">Original photography</p>
+          <h5 id={`image-upload-${listingProject.listing_project_id}`}>
+            Add the first product image.
+          </h5>
+        </div>
+        <span>{assets.filter((asset) => asset.status === "UPLOADED").length} retained</span>
+      </div>
+      <p className="image-upload-explainer">
+        JPEG, PNG or WebP · 10 MB maximum. The original stays private and is preserved before any
+        cleanup.
+      </p>
+      <form className="image-upload-form" onSubmit={(event) => void uploadImage(event)}>
+        <label className={`image-dropzone ${file ? "selected" : ""}`}>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            onChange={(event) => chooseFile(event.target.files?.[0])}
+          />
+          {previewUrl ? (
+            // This preview is a local object URL; private R2 originals are never made public.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={previewUrl} alt="Preview of selected product original" />
+          ) : (
+            <span className="image-dropzone-mark" aria-hidden="true">+</span>
+          )}
+          <span>
+            <strong>{file ? file.name : "Choose a product photo"}</strong>
+            <small>
+              {file
+                ? `${(file.size / 1024 / 1024).toFixed(2)} MB · choose another`
+                : "Tap to browse this device"}
+            </small>
+          </span>
+        </label>
+        <div className="image-upload-actions">
+          <span className={`upload-stage ${stage}`} role="status" aria-live="polite">
+            {stageLabel[stage]}
+          </span>
+          <button type="submit" disabled={!file || busy}>
+            {busy ? "Working…" : "Retain original"}
+          </button>
+        </div>
+      </form>
+      {message ? (
+        <p
+          className={stage === "error" ? "workflow-error" : "workflow-message"}
+          role={stage === "error" ? "alert" : "status"}
+        >
+          {message}
+        </p>
+      ) : null}
+      {assetsState === "loading" ? (
+        <p className="project-feedback">Reading retained originals…</p>
+      ) : null}
+      {assets.length > 0 ? (
+        <ul className="image-asset-list" aria-label="Retained original images">
+          {assets.map((asset) => (
+            <li key={asset.id}>
+              <span aria-hidden="true">IMG</span>
+              <div>
+                <strong>{asset.original_filename}</strong>
+                <small>
+                  {(asset.size_bytes / 1024 / 1024).toFixed(2)} MB ·{" "}
+                  {asset.status === "UPLOADED" ? "verified in R2" : "upload pending"}
+                </small>
+              </div>
+              <i>{asset.content_sha256.slice(0, 8)}</i>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -968,11 +1232,24 @@ function OpportunityDetail({
                   </button>
                 ) : null}
                 {listingProject ? (
-                  <div className="project-identity">
-                    <div><span>Workspace</span><strong>{listingProject.listing_project_id.slice(0, 8)}…</strong></div>
-                    <div><span>Recommendation</span><strong>{listingProject.opportunity_score_id.slice(0, 8)}…</strong></div>
-                    <div><span>Status</span><strong>{sentenceCase(listingProject.status)}</strong></div>
-                  </div>
+                  <>
+                    <div className="project-identity">
+                      <div><span>Workspace</span><strong>{listingProject.listing_project_id.slice(0, 8)}…</strong></div>
+                      <div><span>Recommendation</span><strong>{listingProject.opportunity_score_id.slice(0, 8)}…</strong></div>
+                      <div><span>Status</span><strong>{sentenceCase(listingProject.status)}</strong></div>
+                    </div>
+                    <ImageUploadPanel
+                      listingProject={listingProject}
+                      session={session}
+                      onProjectImaging={() =>
+                        setListingProject((current) =>
+                          current && current.status === "STARTED"
+                            ? { ...current, status: "IMAGING" }
+                            : current,
+                        )
+                      }
+                    />
+                  </>
                 ) : null}
                 {projectError ? <p className="workflow-error" role="alert">{projectError}</p> : null}
               </div>

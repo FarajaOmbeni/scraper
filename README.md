@@ -37,6 +37,8 @@ categories, and presents publishable opportunities with their price history and 
 Sellers can adjust a target margin and see the resulting maximum landed buying cost with a
 traceable fee/risk allocation when verified fee data is attached to that recommendation.
 `npm run build --prefix apps/web` creates a static `apps/web/out` deployment for Cloudflare Pages.
+Private product-image originals use a tenant-scoped signed-upload boundary documented in
+[`docs/IMAGE_UPLOADS.md`](docs/IMAGE_UPLOADS.md).
 Never put a Supabase service-role key in the web environment.
 
 Parse the bundled offline fixture:

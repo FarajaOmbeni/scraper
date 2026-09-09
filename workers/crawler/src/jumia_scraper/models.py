@@ -137,6 +137,15 @@ class ListingProjectStatus(StrEnum):
     EXPORTED = "exported"
 
 
+class ListingImageStatus(StrEnum):
+    PENDING_UPLOAD = "pending_upload"
+    UPLOADED = "uploaded"
+
+
+class ListingImageRole(StrEnum):
+    ORIGINAL = "original"
+
+
 class CrawlRun(Base):
     __tablename__ = "crawl_runs"
 
@@ -736,6 +745,12 @@ class ListingProject(Base):
         UniqueConstraint(
             "tenant_id", "saved_opportunity_id", name="uq_tenant_saved_listing_project"
         ),
+        UniqueConstraint(
+            "tenant_id",
+            "id",
+            "opportunity_score_id",
+            name="uq_listing_project_image_identity",
+        ),
         CheckConstraint(
             "status IN ('STARTED', 'IMAGING', 'DRAFTING', 'READY', 'EXPORTED')",
             name="ck_listing_project_status",
@@ -759,6 +774,83 @@ class ListingProject(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+class ListingImageAsset(Base):
+    """Private original image attached to one immutable listing project."""
+
+    __tablename__ = "listing_image_assets"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "listing_project_id", "opportunity_score_id"],
+            [
+                "listing_projects.tenant_id",
+                "listing_projects.id",
+                "listing_projects.opportunity_score_id",
+            ],
+            name="fk_listing_image_project_identity",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("object_key", name="uq_listing_image_object_key"),
+        UniqueConstraint(
+            "listing_project_id",
+            "content_sha256",
+            "asset_role",
+            name="uq_listing_image_project_content_role",
+        ),
+        CheckConstraint(
+            "asset_role IN ('ORIGINAL')",
+            name="ck_listing_image_asset_role",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_UPLOAD', 'UPLOADED')",
+            name="ck_listing_image_status",
+        ),
+        CheckConstraint(
+            "content_type IN ('image/jpeg', 'image/png', 'image/webp')",
+            name="ck_listing_image_content_type",
+        ),
+        CheckConstraint(
+            "size_bytes > 0 AND size_bytes <= 10485760",
+            name="ck_listing_image_size",
+        ),
+        CheckConstraint(
+            "length(content_sha256) = 64",
+            name="ck_listing_image_sha256",
+        ),
+        Index(
+            "ix_listing_image_project_status",
+            "listing_project_id",
+            "status",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    listing_project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    opportunity_score_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    asset_role: Mapped[ListingImageRole] = mapped_column(
+        Enum(ListingImageRole, native_enum=False),
+        nullable=False,
+        default=ListingImageRole.ORIGINAL,
+    )
+    status: Mapped[ListingImageStatus] = mapped_column(
+        Enum(ListingImageStatus, native_enum=False),
+        nullable=False,
+        default=ListingImageStatus.PENDING_UPLOAD,
+    )
+    object_key: Mapped[str] = mapped_column(Text, nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    etag: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RawArtifact(Base):

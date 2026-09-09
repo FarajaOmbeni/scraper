@@ -1169,6 +1169,172 @@
 .project-identity span { color: var(--ink-soft); font-size: 7px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .project-identity strong { font-family: monospace; font-size: 9px; font-weight: 600; }
 
+.image-upload-panel {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--ink);
+  background: var(--white);
+}
+
+.image-upload-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.image-upload-heading .kicker { margin-bottom: 5px; }
+.image-upload-heading h5 {
+  margin: 0;
+  font-family: var(--font-display), serif;
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.image-upload-heading > span {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border: 1px solid var(--ink);
+  background: var(--acid);
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.image-upload-explainer {
+  margin: 9px 0 12px;
+  color: var(--ink-soft);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.image-upload-form { display: grid; gap: 8px; }
+
+.image-dropzone {
+  position: relative;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 78px;
+  padding: 9px;
+  border: 1px dashed var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.image-dropzone:hover,
+.image-dropzone:focus-within { background: color-mix(in srgb, var(--acid) 22%, var(--paper)); }
+.image-dropzone.selected { border-style: solid; }
+.image-dropzone input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.image-dropzone img,
+.image-dropzone-mark {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 1px solid var(--ink);
+  background: var(--white);
+  object-fit: cover;
+}
+
+.image-dropzone-mark {
+  color: var(--ink);
+  font-family: var(--font-display), serif;
+  font-size: 30px;
+}
+
+.image-dropzone > span:last-child { min-width: 0; }
+.image-dropzone strong,
+.image-dropzone small { display: block; }
+.image-dropzone strong {
+  overflow: hidden;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-dropzone small { margin-top: 5px; color: var(--ink-soft); font-size: 8px; }
+
+.image-upload-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  border: 1px solid var(--ink);
+}
+
+.upload-stage {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  padding: 0 11px;
+  background: var(--paper-deep);
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.upload-stage.done { background: var(--acid); }
+.upload-stage.error { color: var(--white); background: var(--coral); }
+
+.image-upload-actions button {
+  min-width: 125px;
+  border: 0;
+  border-left: 1px solid var(--ink);
+  color: var(--white);
+  background: var(--ink);
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.image-upload-actions button:disabled { cursor: not-allowed; opacity: 0.48; }
+
+.image-asset-list {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.image-asset-list li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+}
+.image-asset-list li > span {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  color: var(--acid);
+  background: var(--ink);
+  font-size: 7px;
+  font-weight: 800;
+}
+.image-asset-list strong,
+.image-asset-list small { display: block; }
+.image-asset-list strong {
+  overflow: hidden;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-asset-list small { margin-top: 3px; color: var(--ink-soft); font-size: 7px; }
+.image-asset-list i { font-family: monospace; font-size: 7px; font-style: normal; }
+
 .history-section,
 .score-breakdown { padding: 42px 0; border-bottom: 1px solid var(--ink); }
 

@@ -6,6 +6,9 @@ from datetime import UTC, datetime
 import pytest
 from jumia_scraper.models import (
     AppTenant,
+    ListingImageAsset,
+    ListingImageRole,
+    ListingImageStatus,
     ListingProject,
     ListingProjectStatus,
     SavedOpportunity,
@@ -162,6 +165,74 @@ def test_one_listing_project_is_allowed_per_saved_opportunity(session: Session) 
                 created_by=user_id,
             )
         )
+
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_listing_image_retains_project_and_recommendation_identity(session: Session) -> None:
+    user_id = uuid.uuid4()
+    score_id = uuid.uuid4()
+    tenant = AppTenant(name="Seller", slug="seller")
+    saved = SavedOpportunity(
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        status=SourcingStatus.SOURCING,
+    )
+    tenant.saved_opportunities.append(saved)
+    session.add(tenant)
+    session.flush()
+    project = ListingProject(
+        tenant_id=tenant.id,
+        saved_opportunity_id=saved.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+    )
+    session.add(project)
+    session.flush()
+    asset_id = uuid.uuid4()
+    session.add(
+        ListingImageAsset(
+            id=asset_id,
+            tenant_id=tenant.id,
+            listing_project_id=project.id,
+            opportunity_score_id=score_id,
+            created_by=user_id,
+            asset_role=ListingImageRole.ORIGINAL,
+            status=ListingImageStatus.UPLOADED,
+            object_key=(f"seller-images/{tenant.id}/{project.id}/originals/{asset_id}.jpg"),
+            original_filename="product-front.jpg",
+            content_type="image/jpeg",
+            size_bytes=425_000,
+            content_sha256="a" * 64,
+            etag='"example-etag"',
+            uploaded_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+
+    stored = session.scalar(select(ListingImageAsset))
+    assert stored is not None
+    assert stored.tenant_id == project.tenant_id
+    assert stored.listing_project_id == project.id
+    assert stored.opportunity_score_id == project.opportunity_score_id
+    assert stored.status is ListingImageStatus.UPLOADED
+
+
+def test_listing_image_rejects_oversized_original(session: Session) -> None:
+    session.add(
+        ListingImageAsset(
+            tenant_id=uuid.uuid4(),
+            listing_project_id=uuid.uuid4(),
+            opportunity_score_id=uuid.uuid4(),
+            created_by=uuid.uuid4(),
+            object_key="seller-images/tenant/project/originals/image.png",
+            original_filename="image.png",
+            content_type="image/png",
+            size_bytes=10 * 1024 * 1024 + 1,
+            content_sha256="b" * 64,
+        )
+    )
 
     with pytest.raises(IntegrityError):
         session.commit()

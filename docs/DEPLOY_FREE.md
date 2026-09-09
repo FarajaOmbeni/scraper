@@ -116,16 +116,25 @@ optional alert-test latency are retained in the payload as non-blocking operatio
 
 ## 6. Deploy the MVP web shell
 
-The `apps/web` Next.js application exports static files and talks directly to Supabase with the
-publishable browser key. In Cloudflare Pages:
+The `apps/web` Next.js application exports static files, talks to Supabase with the publishable
+browser key and uses a Pages Function only to sign and verify private R2 image transfers. In
+Cloudflare Pages:
 
-1. Connect this repository and keep the repository root as the build root.
-2. Use `npm ci --prefix apps/web && npm run build --prefix apps/web` as the build command.
-3. Use `apps/web/out` as the output directory and Node.js 22 as the runtime.
+1. Connect this repository and set `apps/web` as the Pages root directory so Cloudflare discovers
+   `apps/web/functions` alongside the static export.
+2. Use `npm ci && npm run build` as the build command.
+3. Use `out` as the output directory and Node.js 22 as the runtime.
 4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as build variables.
-5. Set the Supabase Auth site URL to the deployed origin and add
+5. Add `R2_BUCKET` and `R2_ENDPOINT_URL` as runtime variables. Add `R2_ACCESS_KEY_ID` and
+   `R2_SECRET_ACCESS_KEY` as encrypted runtime secrets; the token must be restricted to object
+   read/write on this bucket.
+6. Set the private bucket CORS policy for the deployed origin. Allow only `PUT`, allow the
+   `Content-Type` header and expose `ETag`. Add the local Pages development origin separately when
+   testing locally; do not use a wildcard production origin. See [`IMAGE_UPLOADS.md`](IMAGE_UPLOADS.md)
+   for the exact policy.
+7. Set the Supabase Auth site URL to the deployed origin and add
    `https://your-domain.example/auth/callback/` to its redirect allow-list.
-6. Confirm migrations `20260908_0012` through `20260909_0017` have run before onboarding a user.
+8. Confirm migrations `20260908_0012` through `20260909_0018` have run before onboarding a user.
 
 Create one real Auth test user, complete onboarding, then repeat the isolation check in
 [`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the
