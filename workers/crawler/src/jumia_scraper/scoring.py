@@ -31,7 +31,7 @@ from jumia_scraper.pricing import (
     maximum_buying_cost,
 )
 
-SCORE_ALGORITHM_VERSION = "opportunity-score-v2"
+SCORE_ALGORITHM_VERSION = "opportunity-score-v3"
 SOURCE = "jumia_ke"
 DEFAULT_TARGET_MARGIN_BPS = 2_000
 DEFAULT_RETURN_ALLOWANCE_BPS = 500
@@ -351,7 +351,7 @@ def generate_scores_for_date(
         or cancellation_allowance_bps != DEFAULT_CANCELLATION_ALLOWANCE_BPS
     ):
         raise ValueError(
-            "opportunity-score-v2 uses fixed target-margin and risk assumptions; "
+            "opportunity-score-v3 uses fixed target-margin and risk assumptions; "
             "change the algorithm version before changing them"
         )
     risk = RiskScenario(return_allowance_bps, cancellation_allowance_bps)

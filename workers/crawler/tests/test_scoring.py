@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
+import jumia_scraper.scoring as scoring_module
 import pytest
 from jumia_scraper.features import generate_features_for_date
 from jumia_scraper.models import (
@@ -334,4 +335,39 @@ def test_partial_score_set_is_rejected_to_preserve_category_normalization() -> N
 
         with pytest.raises(PartialScoreSetError, match="mixing category-normalization cohorts"):
             generate_scores_for_date(session, score_date=score_date)
+    engine.dispose()
+
+
+def test_new_score_version_rebuilds_an_expanded_cohort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    score_date = date(2026, 9, 10)
+    with Session(engine) as session:
+        _add_listings(session, end_date=score_date, history_days=14, count=1)
+        generate_features_for_date(session, feature_date=score_date)
+        monkeypatch.setattr(scoring_module, "SCORE_ALGORITHM_VERSION", "opportunity-score-v2")
+        generate_scores_for_date(session, score_date=score_date)
+
+        _add_listings(
+            session,
+            end_date=score_date,
+            history_days=14,
+            count=1,
+            start_number=1,
+        )
+        generate_features_for_date(session, feature_date=score_date)
+        monkeypatch.setattr(scoring_module, "SCORE_ALGORITHM_VERSION", SCORE_ALGORITHM_VERSION)
+
+        result = generate_scores_for_date(session, score_date=score_date)
+        scores = list(session.scalars(select(OpportunityScore)).all())
+
+        assert result.inserted_score_count == 2
+        assert [score.algorithm_version for score in scores].count("opportunity-score-v2") == 1
+        current_scores = [
+            score for score in scores if score.algorithm_version == SCORE_ALGORITHM_VERSION
+        ]
+        assert len(current_scores) == 2
+        assert {score.category_sample_size for score in current_scores} == {2}
     engine.dispose()

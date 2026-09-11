@@ -6,7 +6,7 @@ price. This is a pre-sourcing ceiling, not a profit guarantee.
 
 ## Immutable inputs
 
-`opportunity-score-v2` retains the deductions calculated from the fee schedule effective on the
+`opportunity-score-v3` retains the deductions calculated from the fee schedule effective on the
 score date:
 
 - each applied rule's charge type, calculation type, amount, rate, category, price-tier bounds and

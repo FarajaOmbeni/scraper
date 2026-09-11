@@ -1,11 +1,16 @@
 # Explainable opportunity scores
 
 SCORE-001 converts immutable `rolling-features-v1` snapshots into immutable
-`opportunity-score-v2` records. Scores compare products only with observed listings in the same
+`opportunity-score-v3` records. Scores compare products only with observed listings in the same
 normalized category. They prioritize research; they do not claim measured sales or guaranteed
 profit.
 
-Version 2 aligns score categories with the reviewed market keys used by onboarding. It prefers an
+Version 3 retains the version 2 formula and category mapping while moving hosted generation to
+closed UTC dates. This prevents a same-day retry from expanding a category-normalization cohort
+after immutable scores have already been written. Earlier version rows remain immutable and
+auditable; the app selects the newest version for each listing and score date.
+
+Version 2 aligned score categories with the reviewed market keys used by onboarding. It prefers an
 observed category-rank surface when one exists; otherwise it skips generic storefront breadcrumbs
 such as `Home` and normalizes the first meaningful product category. Version 1 rows remain immutable
 and auditable but are not selected once a version 2 row exists for the same listing and score date.
@@ -47,10 +52,11 @@ market-crawler generate-scores
 market-crawler generate-scores --backfill-days 2
 ```
 
-The hosted workflow generates scores after the final daily product batch, when the comparable
-category cohort is complete. A partially existing score set is rejected because adding later rows
-would change percentile normalization; formula or cohort corrections require a new algorithm
-version rather than mutating stored scores.
+The hosted workflow generates scores after the final daily product batch for closed UTC dates, when
+the comparable category cohort can no longer grow through same-day retries. It rechecks two closed
+dates so an interrupted workflow can recover safely. A partially existing score set is rejected
+because adding later rows would change percentile normalization; formula or cohort corrections
+require a new algorithm version rather than mutating stored scores.
 
 Inspect publishable opportunities:
 
