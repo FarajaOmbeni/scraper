@@ -3,6 +3,7 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
+import { ImageQualityPanel } from "@/components/image-quality-panel";
 import { RESEARCH_CATEGORIES } from "@/lib/categories";
 import {
   LISTING_IMAGE_SIZE,
@@ -66,8 +67,12 @@ async function loadResearchData(client: SupabaseClient, tenantId: string) {
       result_limit: 100,
     }),
   ]);
-  if (opportunityResult.error) throw opportunityResult.error;
-  if (savedResult.error) throw savedResult.error;
+  if (opportunityResult.error) {
+    throw new Error(`Opportunity shortlist: ${opportunityResult.error.message}`);
+  }
+  if (savedResult.error) {
+    throw new Error(`Tracked opportunities: ${savedResult.error.message}`);
+  }
 
   const tracked = (savedResult.data ?? []) as Opportunity[];
   const savedStatuses = new Map(
@@ -706,9 +711,11 @@ function ImageUploadPanel({
       setProcessedImage(result);
       setProcessedPreviewUrl(URL.createObjectURL(result.blob));
       setProcessingStage("review");
-      setProcessingMessage(
-        "Review the cutout edges and product details before retaining this listing image.",
-      );
+      setProcessingMessage(result.metadata.quality.status === "REJECT"
+        ? "Automated checks rejected this result. Discard it and use a clearer original."
+        : result.metadata.quality.status === "WARNING"
+          ? "Review the flagged item and the cutout edges before retaining this image."
+          : "Automated checks passed. Review the cutout edges before retaining this image.");
     } catch (error) {
       setProcessingStage("error");
       setProcessingMessage(
@@ -718,7 +725,8 @@ function ImageUploadPanel({
   }
 
   async function retainProcessedImage() {
-    if (!processedImage || !processingSourceId || processingStage === "saving") return;
+    if (!processedImage || !processingSourceId || processingStage === "saving"
+      || processedImage.metadata.quality.status === "REJECT") return;
     try {
       setProcessingStage("saving");
       setProcessingMessage("Fingerprinting and retaining the approved derivative…");
@@ -882,7 +890,7 @@ function ImageUploadPanel({
         </ul>
       ) : null}
       {processingStage !== "idle" ? (
-        <div className={`processing-workbench ${processingStage}`}>
+        <div className={`processing-workbench ${processingStage} ${processedImage ? `quality-${processedImage.metadata.quality.status.toLowerCase()}` : ""}`}>
           <div className="processing-workbench-heading">
             <div>
               <p className="kicker">Local image bench</p>
@@ -918,6 +926,7 @@ function ImageUploadPanel({
                 <div><span>Backdrop removed</span><strong>{Math.round(processedImage.metadata.removedPixelBps / 100)}%</strong></div>
                 <div><span>Privacy</span><strong>Processed locally</strong></div>
               </div>
+              <ImageQualityPanel report={processedImage.metadata.quality} />
               <p>
                 Edge cleanup works best against a plain, contrasting backdrop. Zoom in visually:
                 fine cables, translucent pieces and similarly coloured backgrounds may need a new
@@ -933,10 +942,19 @@ function ImageUploadPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={processingStage === "saving" || processingStage === "done"}
+                  disabled={processingStage === "saving" || processingStage === "done"
+                    || processedImage.metadata.quality.status === "REJECT"}
                   onClick={() => void retainProcessedImage()}
                 >
-                  {processingStage === "saving" ? "Retaining…" : processingStage === "done" ? "Retained" : "Approve & retain"}
+                  {processingStage === "saving"
+                    ? "Retaining…"
+                    : processingStage === "done"
+                      ? "Retained"
+                      : processedImage.metadata.quality.status === "REJECT"
+                        ? "Blocked by quality checks"
+                        : processedImage.metadata.quality.status === "WARNING"
+                          ? "Approve warning & retain"
+                          : "Approve & retain"}
                 </button>
               </div>
             </div>

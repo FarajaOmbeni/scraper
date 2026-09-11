@@ -445,7 +445,9 @@ Work:
   a paid per-image API in the launch tier. A deterministic edge-connected backdrop cleanup runs on
   the seller's device, retains a review preview, and stores the approved derivative with its source
   image and processing recipe.
-- [ ] Validate dimensions, blur, mask coverage, cropping and likely watermark/text issues.
+- [x] Validate dimensions, blur, mask coverage, cropping and likely watermark/text issues. A
+  versioned local quality report now evaluates the finished canvas, explains every result, blocks
+  unsuitable derivatives, and retains its metrics with the approved processing recipe.
 - [ ] Generate a first listing draft from deterministic category templates with strict JSON Schema
   output; keep metered AI behind a disabled feature flag.
 - [ ] Run deterministic category, attribute, length and prohibited-content validators.

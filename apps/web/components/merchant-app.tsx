@@ -12,6 +12,7 @@ import {
 } from "@/lib/categories";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 import { ResearchDesk } from "@/components/research-desk";
+import { DemoDesk } from "@/components/demo-desk";
 
 type Workspace = {
   id: string;
@@ -30,7 +31,13 @@ type AccountData = {
   preferences: Preference[];
 };
 
-type ScreenState = "loading" | "signed-out" | "onboarding" | "ready" | "configuration";
+type ScreenState =
+  | "loading"
+  | "signed-out"
+  | "onboarding"
+  | "ready"
+  | "configuration"
+  | "demo";
 
 async function loadAccount(client: SupabaseClient): Promise<AccountData> {
   const membershipResult = await client
@@ -107,7 +114,15 @@ function MarketPulse() {
   );
 }
 
-function AppHeader({ user, onSignOut }: { user?: User; onSignOut?: () => void }) {
+function AppHeader({
+  user,
+  onSignOut,
+  badgeText = "Daily collection active",
+}: {
+  user?: User;
+  onSignOut?: () => void;
+  badgeText?: string;
+}) {
   return (
     <header className="app-header">
       <Brand />
@@ -117,7 +132,7 @@ function AppHeader({ user, onSignOut }: { user?: User; onSignOut?: () => void })
         </button>
       ) : (
         <span className="evidence-badge">
-          <i aria-hidden="true" /> Daily collection active
+          <i aria-hidden="true" /> {badgeText}
         </span>
       )}
     </header>
@@ -461,7 +476,7 @@ function LoadingScreen() {
   );
 }
 
-function ConfigurationScreen() {
+function ConfigurationScreen({ onPreview }: { onPreview: () => void }) {
   return (
     <main className="configuration-shell">
       <Brand />
@@ -472,6 +487,12 @@ function ConfigurationScreen() {
           Copy <code>.env.example</code> to <code>.env.local</code>, then add the public project URL
           and publishable key. The service-role key does not belong here.
         </p>
+        <div className="configuration-actions">
+          <button className="primary-button" type="button" onClick={onPreview}>
+            Preview the product UI <span aria-hidden="true">→</span>
+          </button>
+          <small>Uses clearly labelled sample data and never writes to Supabase.</small>
+        </div>
       </section>
     </main>
   );
@@ -527,10 +548,17 @@ export function MerchantApp() {
   return (
     <div className="site-shell">
       {screen !== "loading" && screen !== "configuration" ? (
-        <AppHeader user={session?.user} onSignOut={session ? signOut : undefined} />
+        <AppHeader
+          user={session?.user}
+          onSignOut={session ? signOut : undefined}
+          badgeText={screen === "demo" ? "Demo data · local only" : undefined}
+        />
       ) : null}
       {loadError ? <div className="global-error">{loadError}</div> : null}
-      {screen === "configuration" ? <ConfigurationScreen /> : null}
+      {screen === "configuration" ? (
+        <ConfigurationScreen onPreview={() => setScreen("demo")} />
+      ) : null}
+      {screen === "demo" ? <DemoDesk onExit={() => setScreen("configuration")} /> : null}
       {screen === "loading" ? <LoadingScreen /> : null}
       {screen === "signed-out" ? <SignInScreen /> : null}
       {screen === "onboarding" && session ? (

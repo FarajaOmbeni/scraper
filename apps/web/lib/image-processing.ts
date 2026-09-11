@@ -1,3 +1,5 @@
+import { analyzeImageQuality, type ImageQualityReport } from "@/lib/image-quality";
+
 export const LISTING_IMAGE_SIZE = 1500;
 export const WHITE_CANVAS_PROFILE = "WHITE_CANVAS_V1";
 
@@ -15,6 +17,7 @@ export type ProcessingMetadata = {
   removedPixelBps: number;
   outputSubjectCoverageBps: number;
   backgroundTolerance: number;
+  quality: ImageQualityReport;
 };
 
 export type ProcessedListingImage = {
@@ -219,6 +222,17 @@ export async function processListingImage(source: Blob): Promise<ProcessedListin
       outputHeight,
     );
 
+    const quality = analyzeImageQuality(
+      outputContext.getImageData(0, 0, LISTING_IMAGE_SIZE, LISTING_IMAGE_SIZE),
+      {
+        expectedSize: LISTING_IMAGE_SIZE,
+        outputSubjectBox: { x: outputX, y: outputY, width: outputWidth, height: outputHeight },
+        sourceSubjectBox: cleaned.box,
+        workingWidth,
+        workingHeight,
+      },
+    );
+
     return {
       blob: await jpegBlob(output),
       metadata: {
@@ -236,6 +250,7 @@ export async function processListingImage(source: Blob): Promise<ProcessedListin
           outputWidth * outputHeight / (LISTING_IMAGE_SIZE * LISTING_IMAGE_SIZE) * 10_000,
         ),
         backgroundTolerance: BACKGROUND_TOLERANCE,
+        quality,
       },
     };
   } finally {
