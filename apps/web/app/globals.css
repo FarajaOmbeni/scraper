@@ -1020,6 +1020,23 @@ input::placeholder {
   font-size: 0.9em;
 }
 
+.configuration-actions {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.configuration-actions .primary-button {
+  width: auto;
+  min-width: min(100%, 280px);
+}
+
+.configuration-actions small {
+  color: var(--ink-soft);
+  font-size: 10px;
+}
+
 .callback-card {
   width: min(100%, 680px);
 }

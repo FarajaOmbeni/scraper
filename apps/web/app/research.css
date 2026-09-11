@@ -4,6 +4,68 @@
   padding: 38px 0 110px;
 }
 
+.demo-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--ink);
+  color: var(--white);
+  background: var(--ink);
+}
+
+.demo-notice div {
+  display: grid;
+  gap: 3px;
+}
+
+.demo-notice strong {
+  color: var(--acid);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.demo-notice span,
+.demo-notice button {
+  font-size: 9px;
+}
+
+.demo-notice button {
+  flex: 0 0 auto;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  color: var(--white);
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.demo-ceiling {
+  display: grid;
+  gap: 8px;
+  padding: 22px;
+  border: 1px solid var(--ink);
+  background: var(--acid);
+}
+
+.demo-ceiling span,
+.demo-ceiling small {
+  font-size: 9px;
+}
+
+.demo-ceiling strong {
+  font-family: var(--font-display), serif;
+  font-size: clamp(34px, 7vw, 54px);
+  font-weight: 400;
+}
+
+.demo-ceiling small {
+  color: var(--ink-soft);
+}
+
 .research-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 100px;
@@ -1361,6 +1423,8 @@
 }
 .processing-workbench.review,
 .processing-workbench.done { box-shadow: inset 4px 0 0 var(--acid); }
+.processing-workbench.quality-warning { box-shadow: inset 4px 0 0 #d69a00; }
+.processing-workbench.quality-reject { box-shadow: inset 4px 0 0 var(--coral); }
 .processing-workbench.error { box-shadow: inset 4px 0 0 var(--coral); }
 
 .processing-workbench-heading {
@@ -1453,6 +1517,85 @@
 .processing-facts strong { font-size: 8px; }
 .processed-review > p { margin: 0; color: var(--ink-soft); font-size: 8px; line-height: 1.55; }
 
+.quality-panel {
+  border: 1px solid var(--ink);
+  background: var(--white);
+}
+
+.quality-verdict {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 11px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.quality-pass .quality-verdict { background: var(--acid); }
+.quality-warning .quality-verdict { background: #ffd76a; }
+.quality-reject .quality-verdict { color: var(--white); background: var(--coral); }
+
+.quality-verdict-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--font-display), serif;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.quality-verdict small,
+.quality-verdict strong,
+.quality-verdict p { display: block; margin: 0; }
+.quality-verdict small {
+  margin-bottom: 2px;
+  font-size: 6px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.quality-verdict strong { font-family: var(--font-display), serif; font-size: 17px; font-weight: 400; }
+.quality-verdict p { margin-top: 3px; font-size: 7px; line-height: 1.45; }
+
+.quality-checks { margin: 0; padding: 0; list-style: none; }
+.quality-check {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 45px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+}
+.quality-check:last-child { border-bottom: 0; }
+.quality-check > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 800;
+}
+.quality-check.quality-pass > span { background: var(--acid); }
+.quality-check.quality-warning > span { background: #ffd76a; }
+.quality-check.quality-reject > span { color: var(--white); background: var(--coral); }
+.quality-check strong,
+.quality-check small { display: block; }
+.quality-check strong { font-size: 8px; }
+.quality-check small { margin-top: 2px; color: var(--ink-soft); font-size: 7px; line-height: 1.35; }
+.quality-check i {
+  color: var(--ink-soft);
+  font-family: monospace;
+  font-size: 6px;
+  font-style: normal;
+  text-align: right;
+}
+
 .processed-review-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .processed-review-actions button {
   min-height: 42px;
@@ -1496,6 +1639,9 @@
 .processed-asset-register i { font-family: monospace; font-size: 7px; font-style: normal; }
 
 @keyframes image-work-spin { to { transform: rotate(360deg); } }
+
+.demo-image-gate { padding: 42px 0; border-bottom: 1px solid var(--ink); }
+.demo-image-gate .quality-panel { margin-top: 18px; }
 
 .history-section,
 .score-breakdown { padding: 42px 0; border-bottom: 1px solid var(--ink); }

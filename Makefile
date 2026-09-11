@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck test verify web-install web-lint web-typecheck web-build db-up db-down migrate parse-fixture image-build image-check tf-fmt tf-validate
+.PHONY: install lint typecheck test verify web-install web-lint web-test web-typecheck web-build db-up db-down migrate parse-fixture image-build image-check tf-fmt tf-validate
 
 install:
 	python3 -m venv .venv
@@ -16,13 +16,16 @@ typecheck:
 test:
 	.venv/bin/pytest --cov=jumia_scraper --cov-report=term-missing
 
-verify: lint typecheck test web-lint web-typecheck web-build
+verify: lint typecheck test web-lint web-test web-typecheck web-build
 
 web-install:
 	npm ci --prefix apps/web
 
 web-lint:
 	npm run lint --prefix apps/web
+
+web-test:
+	npm run test --prefix apps/web
 
 web-typecheck:
 	npm run typecheck --prefix apps/web
