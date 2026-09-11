@@ -100,7 +100,12 @@ jobs:
         if: >-
           success() &&
           (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 16 * * *')
-        run: market-crawler generate-scores --backfill-days 2
+        shell: bash
+        run: |
+          # Score only closed UTC dates. Same-day retries can add feature snapshots and would
+          # otherwise change the category-relative normalization cohort after scores exist.
+          settled_as_of="$(date -u -d 'yesterday' +%F)"
+          market-crawler generate-scores --as-of "$settled_as_of" --backfill-days 2
 
       - name: Generate daily data quality report
         if: always() && !inputs.test_failure_alert

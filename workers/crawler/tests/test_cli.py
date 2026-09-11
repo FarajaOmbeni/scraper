@@ -126,7 +126,7 @@ def test_generate_scores_backfills_feature_dates_and_reports_publishability(
     assert payload["publishable_score_count"] == 4
     assert payload["insufficient_history_count"] == 2
     assert payload["missing_margin_count"] == 2
-    assert payload["algorithm_version"] == "opportunity-score-v2"
+    assert payload["algorithm_version"] == "opportunity-score-v3"
     engine.dispose()
 
 
