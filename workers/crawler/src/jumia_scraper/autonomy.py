@@ -139,6 +139,11 @@ def desired_lane_counts(control: CrawlerControl) -> tuple[int, int, int]:
     return control.target_capacity - exploration - category, exploration, category
 
 
+def _absolute_position(rank: CategoryRankObservation) -> int:
+    """Position across collected pages; legacy page-1 rows have only their page position."""
+    return rank.absolute_position if rank.absolute_position is not None else rank.position_on_page
+
+
 def ranked_category_candidates(
     session: Session,
     *,
@@ -182,20 +187,20 @@ def ranked_category_candidates(
         last_rank, last_snapshot = max(all_rows, key=lambda row: row[1].observed_at)
         seen_dates = {snapshot.observation_date for _, snapshot in all_rows}
         latest_positions = [
-            max(category_rows, key=lambda row: row[1].observed_at)[0].position_on_page
+            _absolute_position(max(category_rows, key=lambda row: row[1].observed_at)[0])
             for _, category_rows in grouped_categories
         ]
         movements = [
-            category_rows[0][0].position_on_page - category_rows[-1][0].position_on_page
+            _absolute_position(category_rows[0][0]) - _absolute_position(category_rows[-1][0])
             for _, category_rows in grouped_categories
         ]
-        best_position = min(rank.position_on_page for rank, _ in all_rows)
+        best_position = min(_absolute_position(rank) for rank, _ in all_rows)
         latest_position = min(latest_positions)
         position_change = max(movements)
         category_keys = tuple(sorted(category_key for category_key, _ in grouped_categories))
         priority_score = (
             min(len(seen_dates), 90) * 100_000
-            + (101 - latest_position) * 1_000
+            + (301 - latest_position) * 1_000
             + max(-100, min(100, position_change)) * 10
             + len(category_keys)
         )

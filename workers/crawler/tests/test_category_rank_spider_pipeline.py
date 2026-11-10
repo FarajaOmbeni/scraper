@@ -64,24 +64,30 @@ def test_category_spider_parses_grid_and_records_fail_closed_errors(
     crawler = _crawler(JumiaCategoryRanksSpider)
     spider = JumiaCategoryRanksSpider.from_crawler(crawler, url_file=str(seed))
 
-    parsed_item = spider.parse(
-        HtmlResponse(
-            url=CATEGORY_URL,
-            body=FIXTURE.read_bytes(),
-            encoding="utf-8",
+    parsed_outputs = list(
+        spider.parse(
+            HtmlResponse(
+                url=CATEGORY_URL,
+                body=FIXTURE.read_bytes(),
+                encoding="utf-8",
+            )
         )
     )
-    failed_item = spider.parse(
-        HtmlResponse(
-            url=CATEGORY_URL,
-            body=b"<html><body>changed</body></html>",
-            encoding="utf-8",
+    failed_outputs = list(
+        spider.parse(
+            HtmlResponse(
+                url=CATEGORY_URL,
+                body=b"<html><body>changed</body></html>",
+                encoding="utf-8",
+            )
         )
     )
 
-    assert parsed_item is not None
+    # A short page (3 cards) never requests a later page.
+    assert len(parsed_outputs) == 1
+    parsed_item: dict[str, list[object]] = parsed_outputs[0]
     assert len(parsed_item["items"]) == 3
-    assert failed_item is None
+    assert failed_outputs == []
     assert crawler.stats.get_value("parser/success") == 1
     assert crawler.stats.get_value("parser/errors") == 1
     assert crawler.stats.get_value("rank/items_parsed") == 3

@@ -30,6 +30,7 @@ from jumia_scraper.pricing import (
     load_fee_schedule,
     maximum_buying_cost,
 )
+from jumia_scraper.rankings import MARKET_NAMES, market_key_for_surface
 
 SCORE_ALGORITHM_VERSION = "opportunity-score-v3"
 SOURCE = "jumia_ke"
@@ -414,7 +415,15 @@ def generate_scores_for_date(
             continue
         listing_window = _preferred_listing_window(snapshot.windows)
         rank_window = _preferred_rank_window(snapshot.rank_windows)
-        if rank_window is not None:
+        market_key = (
+            market_key_for_surface(rank_window.category_key) if rank_window is not None else None
+        )
+        if rank_window is not None and market_key is not None:
+            # Subcategory surfaces normalize within their research market, so a product seen on
+            # a subcategory page stays visible to sellers who chose that market.
+            category_key = market_key
+            category_name = MARKET_NAMES.get(market_key, rank_window.category_name)
+        elif rank_window is not None:
             category_key = rank_window.category_key
             category_name = rank_window.category_name
         else:

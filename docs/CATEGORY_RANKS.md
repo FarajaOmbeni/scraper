@@ -6,35 +6,54 @@ rank, an organic-search rank or proof of units sold.
 
 ## Collection boundary
 
-The route review was repeated on 2026-08-28 against
-[`https://www.jumia.co.ke/robots.txt`](https://www.jumia.co.ke/robots.txt). The current public policy
-allows ordinary category pages and asks identified crawlers to stay below 200 requests per minute.
-It disallows search/query, sort/facet, seller, catalog and top-seller surfaces, among others.
+The route review was repeated on 2026-11-10 against
+[`https://www.jumia.co.ke/robots.txt`](https://www.jumia.co.ke/robots.txt). The public policy allows
+ordinary category pages for identified crawlers below 200 requests per minute. It disallows
+search/query, sort (`sort=`), facet, seller, catalog, `top-sellers` and `new-products` surfaces,
+among others. Plain `?page=N` pagination of category pages is not disallowed.
 
-This implementation is narrower than the currently permitted boundary:
+Jumia lists category pages in its default **Popularity** order (verified on the live page on
+2026-11-10). The collector never requests a sort. The position it records is therefore Jumia's own
+default order. It remains a visible position, not a sales count.
+
+The boundary:
 
 - HTTPS requests only to the exact `www.jumia.co.ke` host;
-- clean category URLs with no query, fragment, credentials or port;
-- page 1 only, without pagination, sort or filters;
-- at most five reviewed categories and one scheduled collection per day;
+- one-segment category paths listed in `REVIEWED_CATEGORY_MARKETS` (`rankings.py`): 77 reviewed
+  surfaces, made up of the five market families plus 72 subcategories across home & kitchen,
+  phones & accessories, electronics, and fashion & beauty;
+- no query except `page=2` or `page=3`, which the crawler derives itself after a full 40-card page
+  (`CRAWLER_RANK_MAX_PAGES`, default 1, hosted 3); seeds must be clean page-1 URLs;
 - the single `section.card.-fh` main product grid only; and
-- the identified crawler user agent, Scrapy robots middleware, one concurrent request and the
-  repository's conservative rate limit.
+- the identified crawler user agent, Scrapy robots middleware, one concurrent request and an
+  explicit rate (30 requests per minute for this hosted step).
 
-The URL validator accepts only the five paths reviewed in code and rejects search, `top-sellers`,
-seller, catalog, product-detail and ambiguous routes before Scrapy starts. Changing the text seed
-alone cannot expand the request surface. Scrapy independently checks the live robots policy before each
-request. `CRAWLER_CATEGORY_RANK_ENABLED` is a separate fail-closed gate, so enabling ordinary
-product collection does not silently enable this collector.
+The reviewed map is the request boundary. Changing the text seed alone cannot expand the request
+surface, and Scrapy independently checks the live robots policy before each request.
+`CRAWLER_CATEGORY_RANK_ENABLED` is a separate fail-closed gate.
 
-The reviewed seed is [`config/jumia_category_rank_urls.txt`](../config/jumia_category_rank_urls.txt).
-Re-review the live robots policy and page structure before changing it or enabling the collector in
-another environment.
+Every surface maps to one of the five research markets. Scoring normalizes within that market, so a
+product first seen on a subcategory page stays visible to sellers who chose the market.
+
+## Listing-card signals
+
+Parser `jumia-category-visible-v2` also records each card's displayed signals:
+
+- title and brand;
+- price and old price, plus the discount badge;
+- average rating and review count;
+- Official Store, "Low Stock" and multi-seller "offers from" markers; and
+- campaign tags.
+
+Every card signal is optional. A missing value is stored as `NULL`, never as zero. Identity and
+position checks remain fail-closed. `absolute_position` is `(page - 1) × 40 + position on page`.
+Rolling features and the category monitoring lane use it, falling back to the page position for
+earlier page-1 rows.
 
 ## Data contract
 
-`category_rank_snapshots` contains one immutable category/page observation per UTC day and run
-type. `category_rank_observations` contains its contiguous visible positions. A retry in the same
+`category_rank_snapshots` contains one immutable category/page observation per UTC day, run type
+and page; page 1 keeps its original daily key. `category_rank_observations` contains its contiguous visible positions. A retry in the same
 daily window returns the existing snapshot. Database triggers and SQLAlchemy events reject updates
 and deletes.
 

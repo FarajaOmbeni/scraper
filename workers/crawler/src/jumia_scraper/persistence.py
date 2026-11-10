@@ -45,8 +45,12 @@ def category_rank_observation_key(
     category_key: str,
     observation_date: date,
     run_type: str,
+    page_number: int = 1,
 ) -> str:
     value = f"{source}\x1f{category_key}\x1f{observation_date.isoformat()}\x1f{run_type}"
+    # Page 1 keeps the original key so retries of existing daily snapshots stay idempotent.
+    if page_number != 1:
+        value = f"{value}\x1fpage={page_number}"
     return hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -157,6 +161,7 @@ def persist_category_rank_page(
         parsed.category_key,
         window,
         crawl_run.run_type,
+        parsed.page_number,
     )
     existing = session.scalar(
         select(CategoryRankSnapshot).where(
@@ -189,6 +194,7 @@ def persist_category_rank_page(
         category_name=parsed.category_name,
         category_url=str(parsed.category_url),
         page_number=parsed.page_number,
+        market_key=parsed.market_key,
         rank_type=parsed.rank_type,
         observed_at=parsed.observed_at,
         item_count=len(parsed.items),
@@ -207,6 +213,18 @@ def persist_category_rank_page(
                 canonical_url=str(item.canonical_url),
                 position_on_page=item.position_on_page,
                 tracking_position=item.tracking_position,
+                absolute_position=item.absolute_position,
+                title=item.title,
+                brand=item.brand,
+                price_minor=item.price_minor,
+                previous_price_minor=item.previous_price_minor,
+                discount_percent=item.discount_percent,
+                rating=item.rating,
+                review_count=item.review_count,
+                is_official_store=item.is_official_store,
+                low_stock=item.low_stock,
+                has_multiple_offers=item.has_multiple_offers,
+                tags=item.tags,
             )
             for item in parsed.items
         ]

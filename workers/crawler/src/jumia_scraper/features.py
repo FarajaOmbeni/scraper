@@ -179,6 +179,11 @@ def _listing_window(
     )
 
 
+def _rank_position(rank: CategoryRankObservation) -> int:
+    """Position in the category's default order; page-1 legacy rows have no absolute value."""
+    return rank.absolute_position if rank.absolute_position is not None else rank.position_on_page
+
+
 def _rank_window(
     snapshot: ListingFeatureSnapshot,
     category_key: str,
@@ -189,7 +194,7 @@ def _rank_window(
     start_date = snapshot.feature_date - timedelta(days=lookback_days)
     rows = [row for row in rank_rows if start_date <= row[1].observation_date]
     dates = [rank_snapshot.observation_date for _, rank_snapshot in rows]
-    positions = [rank.position_on_page for rank, _ in rows]
+    positions = [_rank_position(rank) for rank, _ in rows]
     first = rows[0] if rows else None
     last = rows[-1] if rows else None
     category_name = rows[-1][1].category_name if rows else category_key
@@ -206,12 +211,12 @@ def _rank_window(
         rank_observation_count=len(rows),
         observed_day_count=len(set(dates)),
         coverage_bps=_coverage_bps(len(set(dates)), lookback_days),
-        position_first=first[0].position_on_page if first is not None else None,
-        position_last=last[0].position_on_page if last is not None else None,
+        position_first=_rank_position(first[0]) if first is not None else None,
+        position_last=_rank_position(last[0]) if last is not None else None,
         position_best=min(positions) if positions else None,
         position_worst=max(positions) if positions else None,
         position_change=(
-            first[0].position_on_page - last[0].position_on_page if first and last else None
+            _rank_position(first[0]) - _rank_position(last[0]) if first and last else None
         ),
         source_rank_observation_ids=[str(rank.id) for rank, _ in rows],
     )
