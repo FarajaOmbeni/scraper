@@ -48,7 +48,8 @@ class CrawlerSettings(BaseSettings):
     crawler_discovery_max_sitemaps: int = Field(default=1, ge=1, le=5)
     crawler_discovery_max_urls: int = Field(default=100, ge=1, le=1_000)
     crawler_category_rank_enabled: bool = False
-    crawler_rank_max_categories: int = Field(default=5, ge=1, le=20)
+    crawler_rank_max_categories: int = Field(default=5, ge=1, le=100)
+    crawler_rank_max_pages: int = Field(default=1, ge=1, le=3)
     crawler_sitemap_max_decompressed_bytes: int = Field(
         default=15_000_000, ge=1_000_000, le=50_000_000
     )

@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -256,7 +258,7 @@ class CategoryRankSnapshot(Base):
             "observation_date",
             name="uq_category_rank_snapshot_window",
         ),
-        CheckConstraint("page_number = 1", name="ck_category_rank_first_page_only"),
+        CheckConstraint("page_number BETWEEN 1 AND 3", name="ck_category_rank_page_range"),
         CheckConstraint(
             "item_count BETWEEN 1 AND 100",
             name="ck_category_rank_item_count",
@@ -280,6 +282,7 @@ class CategoryRankSnapshot(Base):
     category_name: Mapped[str] = mapped_column(String(255), nullable=False)
     category_url: Mapped[str] = mapped_column(Text, nullable=False)
     page_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    market_key: Mapped[str | None] = mapped_column(String(64))
     rank_type: Mapped[str] = mapped_column(String(64), nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     item_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -316,6 +319,21 @@ class CategoryRankObservation(Base):
             "tracking_position = position_on_page",
             name="ck_category_rank_tracking_position",
         ),
+        CheckConstraint(
+            "absolute_position IS NULL OR absolute_position BETWEEN 1 AND 300",
+            name="ck_category_rank_absolute_position",
+        ),
+        CheckConstraint(
+            "(price_minor IS NULL OR price_minor > 0) "
+            "AND (previous_price_minor IS NULL OR previous_price_minor > 0)",
+            name="ck_category_rank_card_price",
+        ),
+        CheckConstraint(
+            "(rating IS NULL OR rating BETWEEN 0 AND 5) "
+            "AND (review_count IS NULL OR review_count >= 0) "
+            "AND (discount_percent IS NULL OR discount_percent BETWEEN 0 AND 99)",
+            name="ck_category_rank_card_rating",
+        ),
         Index(
             "ix_category_rank_listing_time",
             "source",
@@ -336,6 +354,18 @@ class CategoryRankObservation(Base):
     canonical_url: Mapped[str] = mapped_column(Text, nullable=False)
     position_on_page: Mapped[int] = mapped_column(Integer, nullable=False)
     tracking_position: Mapped[int] = mapped_column(Integer, nullable=False)
+    absolute_position: Mapped[int | None] = mapped_column(Integer)
+    title: Mapped[str | None] = mapped_column(Text)
+    brand: Mapped[str | None] = mapped_column(String(255))
+    price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    previous_price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    discount_percent: Mapped[int | None] = mapped_column(SmallInteger)
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    review_count: Mapped[int | None] = mapped_column(Integer)
+    is_official_store: Mapped[bool | None] = mapped_column(Boolean)
+    low_stock: Mapped[bool | None] = mapped_column(Boolean)
+    has_multiple_offers: Mapped[bool | None] = mapped_column(Boolean)
+    tags: Mapped[str | None] = mapped_column(Text)
 
     snapshot: Mapped[CategoryRankSnapshot] = relationship(back_populates="observations")
     listing: Mapped[MarketplaceListing | None] = relationship(

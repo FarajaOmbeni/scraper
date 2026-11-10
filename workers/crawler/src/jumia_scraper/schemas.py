@@ -81,6 +81,20 @@ class ParsedCategoryRankItem(BaseModel):
     canonical_url: HttpUrl
     position_on_page: int = Field(ge=1, le=100)
     tracking_position: int = Field(ge=1, le=100)
+    # Position across pages in Jumia's default (Popularity) order; None for legacy rows.
+    absolute_position: int | None = Field(default=None, ge=1, le=300)
+    # Optional listing-card signals. Missing values stay None and are never imputed.
+    title: str | None = Field(default=None, max_length=500)
+    brand: str | None = Field(default=None, max_length=255)
+    price_minor: int | None = Field(default=None, gt=0)
+    previous_price_minor: int | None = Field(default=None, gt=0)
+    discount_percent: int | None = Field(default=None, ge=0, le=99)
+    rating: Decimal | None = Field(default=None, ge=0, le=5)
+    review_count: int | None = Field(default=None, ge=0)
+    is_official_store: bool | None = None
+    low_stock: bool | None = None
+    has_multiple_offers: bool | None = None
+    tags: str | None = Field(default=None, max_length=500)
 
 
 class ParsedCategoryRankPage(BaseModel):
@@ -88,7 +102,8 @@ class ParsedCategoryRankPage(BaseModel):
     category_key: str = Field(min_length=1, max_length=255)
     category_name: str = Field(min_length=1, max_length=255)
     category_url: HttpUrl
-    page_number: Literal[1] = 1
+    market_key: str | None = Field(default=None, max_length=64)
+    page_number: int = Field(default=1, ge=1, le=3)
     observed_at: datetime
     response_sha256: str = Field(min_length=64, max_length=64)
     parser_version: str
