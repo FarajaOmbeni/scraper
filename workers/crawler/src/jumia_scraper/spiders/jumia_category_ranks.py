@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import scrapy
 from scrapy.http import Response
@@ -18,7 +18,7 @@ from jumia_scraper.rankings import (
 
 class JumiaCategoryRanksSpider(scrapy.Spider):
     name = "jumia_category_ranks"
-    allowed_domains: ClassVar[list[str]] = ["www.jumia.co.ke"]
+    allowed_domains: Collection[str] = ("www.jumia.co.ke",)
     custom_settings = {  # noqa: RUF012
         "ITEM_PIPELINES": {
             "jumia_scraper.pipelines.PostgresObservationPipeline": None,

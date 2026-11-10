@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import scrapy
 from scrapy.http import Response
@@ -35,7 +36,7 @@ def _bounded_argument(
 
 class JumiaSitemapDiscoverySpider(scrapy.Spider):
     name = "jumia_sitemap_discovery"
-    allowed_domains: ClassVar[list[str]] = ["static.jumia.co.ke"]
+    allowed_domains: Collection[str] = ("static.jumia.co.ke",)
 
     @classmethod
     def update_settings(cls, settings: BaseSettings) -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -34,7 +34,7 @@ def _retained_headers(response: Response) -> dict[str, str]:
 
 class JumiaProductsSpider(scrapy.Spider):
     name = "jumia_products"
-    allowed_domains: ClassVar[list[str]] = ["www.jumia.co.ke", "jumia.co.ke"]
+    allowed_domains: Collection[str] = ("www.jumia.co.ke", "jumia.co.ke")
     handle_httpstatus_list: ClassVar[list[int]] = [404, 410]
 
     def __init__(self, url_file: str | None = None, **kwargs: Any) -> None:
