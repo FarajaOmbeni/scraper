@@ -28,7 +28,7 @@ first source with collected data; Kilimall and Jiji follow once their robots/ter
 | `SokoScope_Eight_Screens_Preview.png` | Mobile contact sheet for the eight screens |
 | `SokoScope_Design_Review.pdf` | Annotated hi-fi screens, trust states, desktop layouts |
 
-Phase 0 copies these files (except the 4 MB PDF) into `docs/design/` so that the specification
+Step 1 copies these files (except the 4 MB PDF) into `docs/design/` so that the specification
 can link to them from version control.
 
 ## 2. Product rules the UI must enforce
@@ -43,9 +43,8 @@ These rules are not negotiable and override visual preferences.
 4. **No profit without a cost basis.** A buying ceiling or a profit figure appears only alongside
    its fee basis: verified fees or the seller's labelled fee assumption.
 5. **The recommendation is the identity.** The recommendation reference and the identity chain
-   (Recommendation → Sourcing → Images → Listing) stay visible throughout the listing workspace.
-   A photo never determines identity.
-6. **No marketplace passwords. No direct publishing** until Phase F of the implementation plan.
+   (Recommendation → Sourcing → Listing) stay visible throughout the listing workspace.
+6. **No marketplace passwords. No direct publishing** until Phase F of `IMPLEMENTATION_PLAN.md`.
 7. **Marketplace-aware, never marketplace-specific.** Components take a marketplace descriptor
    (name, currency, fee basis, rules version, export format). They never hard-code one platform's
    name or rules. A marketplace with no collected data shows "Research data coming soon" rather
@@ -56,16 +55,17 @@ These rules are not negotiable and override visual preferences.
 | Topic | Prototype | Production decision | Why |
 |---|---|---|---|
 | Missing fee data | Calculator locked ("Verified fee schedule required") | **Estimated state.** The calculator runs on the seller's editable fee assumption for that product's marketplace (default 15%, `fee-assumption-v1`), with a persistent "Estimated · 15% Jumia fee assumption" badge. The lock remains only where no estimate is possible (no observed price). | Product owner decision; the calculation is already shipped in `lib/fee-assumption.ts` |
-| Fee assumption storage | n/a | **Synced per workspace and marketplace** in a new `tenant_marketplace_settings` table (Phase 1). This replaces the current per-device local storage; an existing local value is migrated once on first load | Product owner decision: it must sync across devices |
+| Fee assumption storage | n/a | **Synced per workspace and marketplace** in a new `tenant_marketplace_settings` table (step 2). This replaces the current per-device local storage; an existing local value is migrated once on first load | Product owner decision: it must sync across devices |
 | Platform scope | Jumia-only copy ("View on Jumia", "Jumia-ready package") | Marketplace-aware copy and data: "View on {marketplace}", a marketplace badge on every card, per-marketplace fees, rules and export adapters | SokoScope is multi-marketplace (see Platform scope) |
 | Banned and restricted words | Illustrative word list | Versioned, per-marketplace rule packs plus a universal baseline (section 6.1) | Product owner asked for the best approach |
 | Calculator states | verified / infeasible / locked | verified / **estimated** / infeasible / locked | As above |
 | Recommendation reference | `SSK-001` (sequential fixture) | `SSK-` + first 6 hex characters of `opportunity_score_id`, upper-cased (e.g. `SSK-4F3BC0`) | Real IDs are UUIDs. This is stable, needs no backend change, and stays readable |
 | Score number | Floor of a recomputed weighted average | Display the backend `weighted_score_bps`, floored to a whole number. Never recompute in the browser | One source of truth, and floor never overstates |
 | Supplier quote | Unit cost + freight + duty fields | Adopt the three fields. Their sum becomes the working landed cost saved on the tracker | Better guidance; no schema change |
-| Draft, Validation, Export | "Planned concept" screens with demo banners | Real features, delivered in Phases 4–6 with backend support. The demo banners appear only in demo mode | They are on the roadmap (Phase E) |
+| Draft, Validation, Export | "Planned concept" screens with demo banners | Real features, delivered in steps 5–7 with backend support. The demo banners appear only in demo mode | They are on the roadmap (Phase E) |
 | Demo mode | Separate standalone app | A fixture **data source** that feeds the same production components | Removes the parallel `demo-desk.tsx` UI |
-| Bottom nav: Evidence / Images / Listing | Implicit "current product" | Each is bound to the **active product**: the last-opened evidence file, kept in the URL and in `sessionStorage`. Images and Listing stay disabled, with a reason, until that product has a listing project | Makes the prototype's implied context explicit |
+| Bottom nav: Desk / Evidence / Images / Listing | Implicit "current product" | Three destinations: Desk, Evidence and Listing. Evidence and Listing are bound to the **active product**: the last-opened evidence file, kept in the URL and in `sessionStorage`. Listing stays disabled, with a reason, until that product has a listing project | Makes the prototype's implied context explicit; Images was removed |
+| Images screen (prototype 05) | Upload, on-device processing, quality checks | **Removed.** Photo upload and processing were dropped on Nov 10 when the web app moved to Vercel | Product owner decision |
 | Market editing | "Change them whenever you like" (no screen) | A small `/settings/` screen for marketplaces, product markets, fee assumptions and sign-out | The copy promises it |
 | Onboarding | Workspace + product markets | Adds "Where do you sell?": multi-select marketplaces. Jumia is available; others are listed as "Research data coming soon" | Captures the seller's channels so later marketplaces light up without re-onboarding |
 | Listing target | Implicitly Jumia | Each listing workspace has a **target marketplace**. It defaults to the recommendation's source, and the seller can choose another marketplace they sell on. Validation rules and the export format follow the target | A product researched on one marketplace may be sold on another |
@@ -122,13 +122,12 @@ Other tokens:
 | `ScoreRing` | number, `/100`, donut, `role="img"` with an aria-label |
 | `Tabs` | scrollable on mobile, roving focus, URL-synced (`?tab=`) |
 | `Stepper` | sourcing steps (clickable) and listing status (read-only) |
-| `IdentityChain` | Recommendation → Sourcing → Images → Listing, with locked / linked / current / next states |
+| `IdentityChain` | Recommendation → Sourcing → Listing, with locked / linked / current / next states |
 | `MoneyField`, `PercentField`, `TextField`, `TextArea` | with counters, inline validation and `aria-describedby` |
 | `Notice` | info / warning / error / estimate. Used for the fee-assumption banner and demo banner |
 | `LockedPanel` | icon, reason, what unlocks it. The "missing means missing" pattern |
 | `EmptyState`, `Skeleton`, `ErrorState` | ErrorState has a retry action |
 | `MetricTile` | label, figure, supporting line |
-| `QualityCheckRow` | check name, PASS / WARNING / REJECT pill, sentence, metric |
 | `ScenarioCard` | price case, fees, allowances, profit, margin, meets / misses target |
 | `AllocationBar` | stacked bar plus legend list |
 | `PriceHistoryChart` | inline SVG line plus an accessible table alternative (`<details>`) |
@@ -150,7 +149,7 @@ Other tokens:
 
 ### 5.1 Routes
 
-All routes are static because of `output: "export"` and Cloudflare Pages. Dynamic identity is
+All routes are static because of `output: "export"`, which Vercel serves as-is. Dynamic identity is
 passed in the query string, read with `useSearchParams()` inside a `<Suspense>` boundary.
 
 | Route | Screen | Access |
@@ -160,12 +159,12 @@ passed in the query string, read with `useSearchParams()` inside a `<Suspense>` 
 | `/onboarding/` | Workspace, marketplaces and product markets | session without a workspace |
 | `/desk/?market=<key or tracked>` | Research desk | workspace |
 | `/opportunity/?id=<scoreId>&tab=<tab>` | Evidence file (7 tabs) | workspace |
-| `/listing/?project=<projectId>&tab=images or draft or validation or export` | Listing workspace | workspace |
+| `/listing/?project=<projectId>&tab=draft or validation or export` | Listing workspace | workspace |
 | `/settings/` | Marketplaces, product markets, per-marketplace fee assumptions, sign-out | workspace |
 | `/demo/...` | Same screens on the fixture data source | public |
 
-A client-side `RequireWorkspace` guard handles redirects. The Cloudflare Pages `_redirects` file
-needs no change, because every route is a real exported page.
+A client-side `RequireWorkspace` guard handles redirects. No host rewrites are needed, because
+every route is a real exported page.
 
 ### 5.2 State and data
 
@@ -184,8 +183,7 @@ needs no change, because every route is a real exported page.
   - `buyingScenario`, `compareLandedCost`;
   - `getWorkflow`, `saveWorkflow`;
   - `startListingProject`, `getListingProject`;
-  - image asset methods;
-  - draft, revision, validation, approval and export methods (Phases 4–6).
+  - draft, revision, validation, approval and export methods (steps 5–7).
 
   Components never call `supabase.rpc` directly.
 - Each screen gets a small `useAsync`-style hook (load / ready / error / retry). No new
@@ -207,10 +205,10 @@ apps/web/
     auth/        # SignInCard, OnboardingForm
     desk/        # OpportunityCard, MarketFilter, PreparingState, DeskSummary
     evidence/    # EvidenceHeader + one file per tab, NextActionRail (desktop)
-    listing/     # ListingHeader, ImagesTab, DraftTab, ValidationTab, ExportTab
+    listing/     # ListingHeader, DraftTab, ValidationTab, ExportTab
   lib/
     data/        # source.ts, supabase-source.ts, demo-source.ts, fixtures.ts
-    fee-assumption.ts, image-processing.ts, image-quality.ts, listing-draft.ts, research.ts
+    fee-assumption.ts, listing-draft.ts, research.ts
 ```
 
 - Styling uses **CSS Modules plus global tokens**, with no new styling dependency.
@@ -241,7 +239,7 @@ These cover content, data and states. For layout, follow the prototype screen of
   - Card 03, product markets: the five markets, all selected, at least one required.
   - "Step 2 of 2" progress.
 - **Data:** `create_personal_tenant` plus preference inserts (exists), and
-  `tenant_marketplace_settings` rows (Phase 1).
+  `tenant_marketplace_settings` rows (step 2).
 - **States:** default, partial selection, minimum-one errors, saving, server error, and a
   "no-data marketplace only" note when every chosen marketplace is still awaiting research data.
 
@@ -317,24 +315,18 @@ confidence summary.
 `compare_tenant_landed_cost` (verified), or `lib/fee-assumption.ts` (estimated); the
 `saved_opportunities` workflow; `start_tenant_listing_project`.
 
-### 05 Listing workspace: Images (`/listing/?tab=images`)
+### 05 Listing workspace (`/listing/`)
 
 - **Header (shared by all listing tabs):** reference and title; **target marketplace** selector
   (defaults to the recommendation's source; limited to marketplaces the seller sells on, and
-  locked once a draft exists); status pill; identity chain; status stepper (Started → Imaging →
-  Drafting → Ready → Exported); tab row.
-- **Content:**
-  - **01 Private originals:** dropzone, upload stages, retained list.
-  - **02 Image bench:** progress → 1500×1500 preview, facts, `QualityCheckRow` × 6, and one of
-    "Approve & retain", "Approve warning & retain" or "Blocked by quality checks".
-  - **03 Listing-ready images.**
-- **Data:** `/api/images` (sign / complete / read / signProcessed), `processListingImage`,
-  `assessImageQuality`. All unchanged.
-- **States:** every stage in `UploadStage` and the processing stages; PASS, WARNING, REJECT.
+  locked once a draft exists); status pill; identity chain; status stepper (Started → Drafting →
+  Ready → Exported); tab row (Draft, Validation, Export).
+- Photo upload and processing (the prototype's Images screen) were removed on Nov 10 and are not
+  part of the workspace.
 
 ### 06 Listing draft (`/listing/?tab=draft`)
 
-The template draft is the starting point; Phase 5 adds editing.
+The template draft is the starting point; step 6 adds editing.
 
 - **Content:**
   - category template prompts for the three required facts, plus package contents;
@@ -354,7 +346,7 @@ The template draft is the starting point; Phase 5 adds editing.
 ### 08 Approve & export (`/listing/?tab=export`)
 
 - **Content:**
-  - summary tiles: reference, listing price, ready images, draft changes;
+  - summary tiles: reference, listing price, draft changes;
   - final diff;
   - explicit approval checkbox and approval timestamp;
   - "Download listing package";
@@ -388,8 +380,7 @@ are therefore built as versioned data, not hard-coded logic.
 2. **Marketplace pack** (`rules/<marketplace>-v<n>`), e.g. `rules/jumia-ke-v1`. Holds:
    - that marketplace's prohibited and restricted item categories and terms;
    - title and description length limits;
-   - required attributes per category;
-   - image requirements.
+   - required attributes per category.
 
    Each entry cites its source (policy URL and the date it was reviewed).
 
@@ -417,209 +408,215 @@ rewrites history.
 **Maintenance:** each marketplace's policy pages are re-reviewed quarterly, and a pack update
 ships as a new version.
 
-## 7. Implementation plan
+## 7. Build order: usable from step 1
 
-Each phase is one or more PRs. Every PR must:
+The build order follows the job the product owner needs first: **finding products to stock, on a
+laptop**. Every step ships to the live site and leaves the app fully usable. Screens not yet
+rebuilt keep working in their current form, so nothing is lost while the redesign proceeds.
 
-- pass `make verify` (lint, types, tests and build);
-- include screenshots at 390px and 1280px; and
-- keep production behaviour intact for screens it does not touch.
+**Every step must:**
+- pass `make verify`;
+- be checked at 1440×900 and 1280×800 first, with a 390×844 sanity check; and
+- merge to `main`, which deploys on Vercel.
 
-### Phase 0: Foundations
+Steps that include a migration need a migration review. The hosted workflow applies migrations on
+the next crawl, so merge them before the web change that depends on them.
 
-1. **Sync the branch.** Base this work on `origin/main` plus this branch's commits. Local `main`
-   was reset to `origin/main` on Nov 10; its previous state is on
-   `backup/local-main-2026-11-10`.
-2. **Copy design references** into `docs/design/`.
-3. **Tokens and base styles.** Add `app/tokens.css` and `app/base.css`, and the Inter font in
-   `layout.tsx`. The old CSS stays loaded until each screen migrates.
-4. **Primitives.** Build the `components/ui/` set from 4.3, and a `/demo/kitchen-sink/` page that
-   renders every primitive in every state. This page is the visual review artifact.
-5. **Shell.** Add `AppShell`, `Sidebar`, `BottomNav` and `TopBar`, plus `SessionProvider`,
-   `WorkspaceProvider` and `RequireWorkspace`.
-6. **Data layer.** Add the `DataSource` interface, `supabaseSource` (moving the existing RPC calls
-   verbatim) and `demoSource` with fixtures.
+| Step | You can do after it ships | Size | Database change |
+|---|---|---|---|
+| 0 | Use the 15% fee estimate on the live site today | ½ day | `0021` (drafts, already built) |
+| **1** | **Find, filter and evaluate products to stock on a laptop** | 4–5 days | none |
+| 2 | Track sourcing; fee assumption synced across devices | 2–3 days | `0022` |
+| 3 | Redesigned sign-in and onboarding, marketplace selection, demo mode | 2 days | none |
+| 4 | Open listings in the new workspace; old UI removed | 2 days | none |
+| 5 | Create a listing draft for a chosen marketplace | 2 days | `0023` |
+| 6 | Edit, validate and approve a listing | 4–5 days | `0024` + rule packs |
+| 7 | Export a ready-to-upload package | 2–3 days | small |
+| 8 | Polish, accessibility, performance | 2 days | none |
 
-   The fixtures include:
-   - the Samsung, Oraimo and Nivea cases from the prototype;
-   - a no-fee product, to exercise the estimate state;
-   - an infeasible-margin case.
+### Step 0: Ship what's already built (½ day)
 
-   Unit-test `demoSource` and the money, score and reference formatters.
+- Open and merge the PR for `t3code/understand-codebase`. It contains:
+  - the editable 15% fee assumption;
+  - the Scrapy 2.20 type fix, without which CI fails;
+  - listing drafts with the rollback fix and no photo requirement; and
+  - this plan.
+- After the next crawl applies `20261110_0021`, smoke-test the live site:
+  - sign in;
+  - open a product, confirm the estimated buying ceiling, change the fee and test a quote.
 
-**Exit:** the kitchen-sink page renders all component states on mobile and desktop; the existing
-app still works unchanged.
+**Usable result:** every product on the live site now shows a buying ceiling (an estimate from
+the editable fee).
 
-### Phase 1: Sign-in, onboarding, research desk, synced settings
+### Step 1: The research desk and evidence file, built for finding products (4–5 days)
 
-**Backend (migration `20261110_0022_tenant_marketplace_settings`):**
-- `tenant_marketplace_settings` table, keyed by tenant and marketplace, with `sells_here` and
-  `fee_assumption_bps` (default 1500, range 0–9000). Tenant RLS read access.
-- `set_tenant_marketplace_settings` RPC as the only write path. It derives identity from the JWT
-  and checks membership.
-- Add `source` (marketplace) to the `list_tenant_opportunities` and saved-list RPC outputs, using
+This is the most important screen. It is built laptop-first.
+
+**Foundations (only what this step needs):**
+- `app/tokens.css`; the Inter font; `AppShell` with a desktop sidebar and mobile bottom nav.
+- `lib/data/` supabase source for the research RPCs.
+- Primitives: Button, Card, Badge, ConfidenceBadge, ScoreRing, Tabs, MetricTile, Notice,
+  LockedPanel, Skeleton/Empty/Error, MoneyField, PercentField, AllocationBar, ScenarioCard,
+  PriceHistoryChart, MarketplaceBadge.
+
+**`/desk/`, the shortlist:**
+- **Laptop:** a dense, sortable comparison table. Columns:
+  - rank;
+  - product, with marketplace badge and market;
+  - score;
+  - confidence;
+  - observed price;
+  - 14-day range;
+  - reviews per 14 days;
+  - estimated maximum landed cost at your margin and fee;
+  - freshness;
+  - saved.
+
+  Hovering a row shows its top reason. Clicking a row opens the evidence file.
+- **Phone:** the prototype's cards.
+- **Controls:**
+  - market chips;
+  - title search;
+  - minimum score;
+  - confidence filter;
+  - price band;
+  - "has review movement" toggle;
+  - sort by score, price, review growth or maximum landed cost.
+
+  All of them are kept in the URL, so a filtered view can be bookmarked.
+- **Edit markets:** a popover that adds or removes `tenant_category_preferences` rows (RLS already
+  allows insert and delete). Today the account follows only Phones & Fashion, while Home & Office
+  holds the most products ready to show.
+- **States:** loading, error with retry, preparing, empty market, empty tracked.
+
+**`/opportunity/?id=…&tab=…`, the evidence file:**
+- **Tabs:**
+  - Overview;
+  - Why it ranks;
+  - Price history;
+  - Buying ceiling (verified, estimated, infeasible and locked states);
+  - Supplier quote (unit cost + freight + duty, three price scenarios).
+- **Desktop right rail:**
+  - Save;
+  - your fee assumption;
+  - confidence explanation;
+  - "View on {marketplace}".
+- Keyboard: `j`/`k` move to the previous/next product in the current filtered shortlist.
+
+**Bridge to unfinished screens:**
+- "Track sourcing" and "Listing" open the existing detail sheet from `research-desk.tsx` in a
+  dialog, until steps 2 and 4 replace them.
+- Sign-in and onboarding stay as they are. On a completed account, the app routes to `/desk/`
+  instead of the old desk.
+
+**Usable result:** on a laptop you can:
+- see every scored product across your markets;
+- narrow and sort them;
+- open one, read why it ranks and look at its price trail;
+- set your margin and fee; and
+- test a supplier quote against three selling prices.
+
+### Step 2: Sourcing tracker and synced settings (2–3 days)
+
+**Backend:** migration `20261110_0022_tenant_marketplace_settings`.
+- `tenant_marketplace_settings` table, keyed by tenant and marketplace:
+  - `sells_here`;
+  - `fee_assumption_bps`, default 1500, range 0–9000.
+- Tenant RLS for reads; `set_tenant_marketplace_settings` RPC as the only write path. It derives
+  identity from the JWT and checks membership.
+- Add `source` (marketplace) to the opportunity list and saved-list RPC outputs, using
   `CREATE OR REPLACE` with an unchanged signature.
-- `WorkspaceProvider` reads and writes these settings. Any existing local-storage fee assumption is
-  uploaded once, then cleared.
 
 **UI:**
-- Build `/`, `/onboarding/` and `/desk/` on the new shell, with every state in section 6.
-- `MerchantApp`'s screen state machine is replaced by routes and guards.
-- Point `/` at the new sign-in; keep `/auth/callback/` behaviour identical.
+- **Sourcing tab:** stepper, dismiss/restore, working landed cost, notes. "Use as working cost"
+  copies the supplier-quote total.
+- **Tracked view** on the desk: a table of saved products with status, working cost, headroom
+  against the ceiling, and last update.
+- **`/settings/`:** markets, and the fee assumption per marketplace. A value already stored on the
+  device is uploaded once, then cleared.
+- The step-1 bridge dialog now covers only Listing.
 
-**Exit:**
-- A fee assumption changed on one device appears on another after reload.
-- Cards show their marketplace badge.
-- A new user can sign in, onboard and see the desk or the preparing state.
-- An existing user lands on `/desk/`.
-- Demo mode shows the same screens.
+**Usable result:**
+- Your shortlist decisions, quotes and notes live in one place.
+- Your fee setting follows you from laptop to phone.
 
-### Phase 2: Evidence file
+### Step 3: Sign-in, onboarding and demo mode (2 days)
 
-- Build `/opportunity/` with the header, seven tabs and desktop rail.
-- Move `BuyingScenarioPanel` and `LandedCostComparison` logic into `evidence/BuyingCeilingTab` and
-  `evidence/SupplierQuoteTab`.
-- Keep both the verified RPC path and the fee-assumption path.
-- Add the three-field quote, and "Use as working cost" wired to the tracker.
+- Rebuild `/` and `/onboarding/`, adding "Where do you sell?" (Jumia live; others marked "coming
+  soon").
+- Routes and guards replace `MerchantApp`'s screen state machine.
+- Add the fixture `demoSource`. Demo mode runs the real screens; delete `demo-desk.tsx`.
 
-**Exit:**
-- All calculator states are reachable: verified (demo), estimated, infeasible and locked.
-- Tab state survives a reload through the URL.
-- Saving, status changes and notes persist.
-- "Start listing workspace" opens `/listing/`.
+**Usable result:** a new seller can be onboarded without help, and the demo can be shown without an
+account.
 
-### Phase 3: Listing workspace and Images
+### Step 4: Listing workspace (2 days)
 
-- Build `/listing/`: the shared header (identity chain, status stepper, tabs) and the Images tab.
-- Move the upload, processing and quality logic out of `research-desk.tsx` into
-  `listing/useImageWorkflow.ts` without changing behaviour. The existing image-quality tests must
-  still pass.
-- Delete `research-desk.tsx`, `merchant-app.tsx` and `demo-desk.tsx`, and their CSS, once nothing
-  imports them.
+- Build `/listing/?project=…`: header, identity chain, status stepper and tabs. The existing draft
+  panel moves in as the Draft tab, unchanged.
+- Remove the bridge dialog, `research-desk.tsx`, `merchant-app.tsx` and the legacy CSS.
 
-**Exit:**
-- Upload, processing and retention work end-to-end against R2.
-- REJECT blocks retention; WARNING requires explicit approval.
-- The legacy components are removed.
+**Usable result:** listings open in their own workspace, and the old UI is gone.
 
-### Phase 4: Listing draft UI on the salvaged backend
+### Step 5: Listing draft for a target marketplace (2 days)
 
-**Status:** the backend salvage is done on this branch (Nov 10).
-- The migration is renumbered to `20261110_0021`, after `20260911_0020`, giving a single Alembic
-  head.
-- The always-failing image gate is fixed in both SQL and `isDraftReadyImage`.
-- The test is converted to Vitest.
-- Verified with an upgrade → downgrade → upgrade cycle on a throwaway Postgres 17. This also
-  fixed the downgrade, which dropped the trigger function before its table, and passed the full
-  pytest suite, including the Postgres integration test.
+- The backend already exists (`20261110_0021`): no photo requirement, single Alembic head,
+  and an upgrade/downgrade/upgrade check on Postgres 17.
+- Migration `0023` adds a **target marketplace** column to `listing_projects`. It defaults to the
+  recommendation's source and is locked once a draft exists. Templates become per-marketplace,
+  with Jumia's five category templates as the first set.
+- Rebuild `ListingDraftPanel` as `listing/DraftTab`: template prompts, preview, immutable initial
+  draft.
 
-The remaining work is the UI rebuild (step 5) and a **target marketplace** column on
-`listing_projects` (migration `0023`). Its templates become per-marketplace, with Jumia's five
-category templates as the first set.
+### Step 6: Edit, validate, approve (4–5 days)
 
-The main checkout held this uncommitted draft work:
-- `components/listing-draft-panel.tsx`;
-- `lib/listing-draft.ts` and its test;
-- `docs/LISTING_DRAFTS.md`;
-- migration `20260910_0020_listing_drafts.py`;
-- uncommitted edits to `models.py`, `test_tenancy.py`, `lib/research.ts` and
-  `research-desk.tsx`.
+**Backend (`0024`):**
+- `listing_draft_revisions` (append-only, tenant RLS).
+- RPCs: `save_tenant_listing_revision`, `run_tenant_listing_validation`,
+  `approve_tenant_listing`.
+- `listing_rule_packs`.
 
-Steps:
-
-1. **Bring the files over.** Copy them onto this branch; don't move them, so the main checkout is
-   left untouched.
-2. **Renumber the migration** to `20261110_0021_listing_drafts.py`, with
-   `revision = "20261110_0021"` and `down_revision = "20260911_0020"`. Both 0020 migrations
-   currently descend from 0019, which would create two Alembic heads.
-3. **Fix the image gate.** The WIP checks `processing_metadata.quality.canRetain`, which
-   `IMAGE_QUALITY_V1` never writes. Gate instead on a retained `PROCESSED` + `UPLOADED` asset
-   whose `quality.status` is `PASS` or `WARNING`. A rejected derivative cannot be retained in the
-   first place. Mirror the same condition in the RPC.
-4. **Convert the test.** Change `listing-draft.test.mjs` (node:test) to Vitest
-   (`listing-draft.test.ts`).
-5. **Rebuild the UI.** Rebuild `ListingDraftPanel` as `listing/DraftTab` on the new primitives,
-   showing the template prompts, the preview and the immutable initial draft.
-6. **Verify the migration.** Run it against local Postgres
-   (`make db-up && make migrate`) and extend `test_tenancy.py`, which already has WIP coverage on
-   main, for draft RLS and idempotency.
-
-**Exit:**
-- Creating a draft moves the project to `DRAFTING`.
-- Repeating the request with the same content is idempotent; different content is rejected.
-- `alembic heads` shows a single head.
-
-### Phase 5: Edits, diff, validation, approval (backend + UI)
-
-**Backend (migration `0024`):**
-- `listing_draft_revisions` table: append-only, tenant RLS, edited content, author and timestamp.
-- RPCs: `save_tenant_listing_revision`, `run_tenant_listing_validation` and
-  `approve_tenant_listing`. Approval records the approved revision, the approver and the time, and
-  moves the project to `READY`.
-- Validation rules are deterministic and versioned (`listing-rules-v1`):
-  - required category attributes;
-  - title and description length;
-  - feature count;
-  - price present and positive;
-  - at least one listing-ready image;
-  - banned and restricted terms from the universal and target-marketplace rule packs
-    (section 6.1).
-
-  The rules run in the browser for instant feedback and again in the database before approval.
+**Rules:** the section 6.1 universal baseline and a `jumia-ke-v1` pack. The browser and the
+database run the same JSON. Unreviewed packs can only warn. The rules check:
+- required attributes;
+- lengths;
+- feature count;
+- price; and
+- banned and restricted terms.
 
 **UI:**
 - Editable fields with Template / Edited markers.
-- Field-level diff against the generated draft.
-- Validation tab with links that jump to the field.
-- Approval checkbox and record on the Export tab.
+- Field diff.
+- Validation tab with jump-to-field.
+- Approval record: approved revision, approver, time, rule-pack versions and acknowledged
+  warnings. Approval moves the project to `READY`.
 
-**Exit:**
-- Errors block approval; warnings don't.
-- The approved revision and its diff are retained and readable.
+### Step 7: Export (2–3 days)
 
-### Phase 6: Export package
+- Export adapters per target marketplace in `lib/export/`. Jumia Vendor Center comes first; a
+  generic CSV/JSON package covers the rest.
+- The browser builds a ZIP with the listing data (CSV and JSON) and a README. The seller adds
+  their own product photos when uploading to the marketplace.
+- Record the export (time, revision, hash) and move the project to `EXPORTED`. Direct publishing
+  stays visibly disabled.
 
-- Export adapters per target marketplace (`lib/export/<marketplace>.ts`). Jumia's Vendor Center
-  format is first; a generic CSV/JSON package serves marketplaces without a confirmed template.
-- Generate a ZIP in the browser containing:
-  - the listing data as CSV and JSON;
-  - the approved 1500×1500 images, fetched through `/api/images` `read`;
-  - a README.
-- Record the export (time, revision, hash) and move the project to `EXPORTED`.
-- Direct publishing stays visibly disabled.
+### Step 8: Polish and release (2 days)
 
-**Exit:**
-- The package opens and matches the approved revision.
-- Its column layout follows the target marketplace's confirmed template (open question 1).
+- Accessibility audit: keyboard, screen reader, contrast.
+- Throttled-network check; the shortlist should be interactive in under 3 seconds.
+- Empty and error copy for every screen.
+- Update the README, `RESEARCH_DASHBOARD.md` and the Phase E boxes in `IMPLEMENTATION_PLAN.md`.
 
-### Phase 7: Settings, polish, release
-
-- Build `/settings/`.
-- Run an accessibility pass: keyboard, screen reader and contrast audit.
-- Check performance: about 3G throttling on a mid-range Android profile; the shortlist should be
-  interactive in under 3 seconds.
-- Write empty and error copy for every screen.
-- Update the README and `docs/RESEARCH_DASHBOARD.md`.
-- Mark Phase E items in `IMPLEMENTATION_PLAN.md`.
-
-**Exit:** everything in the state inventory (prototype section 5) is reachable in demo mode, and
-the production smoke test passes.
-
-### Suggested sequencing
-
-Phases 0–3 are UI-only and can ship continuously; together they redesign every screen that exists
-today. Phases 4–6 combine database and UI work, and each needs a migration review before merge.
-Phase 7 can overlap Phase 6.
-
-## 8. Verification per phase
+## 8. Verification per step
 
 - `make verify` (ruff, pyright, pytest, ESLint, Vitest, typecheck, static build).
-- Visual checks with the in-app preview at 390×844 and 1280×800 for every new state, using demo
-  mode for states that are hard to reach with live data.
-- For phases with migrations: `make db-up && make migrate`, a Postgres integration test, and an
+- Visual checks with the in-app preview at 1440×900 and 1280×800 first (laptop is the primary
+  device), then 390×844, for every new state. Use demo mode for states that are hard to reach with
+  live data.
+- For steps with migrations: `make db-up && make migrate`, a Postgres integration test, and an
   `alembic heads` single-head check.
 - Before deploying: run the production smoke test, which checks sign-in, desk, evidence file,
-  calculator estimate, saving the tracker and image upload, against the Supabase project.
+  calculator estimate and saving the tracker, against the Supabase project.
 
 ## 9. Risks and open questions
 
@@ -629,13 +626,13 @@ Phase 7 can overlap Phase 6.
 2. **Rule-pack review.** Section 6.1 starts with a universal baseline. Each marketplace pack needs
    a person to review that marketplace's published policy and sign it off before its rules can
    block approval.
-3. **Active-product navigation.** Binding Evidence, Images and Listing to the last-opened product
+3. **Active-product navigation.** Binding Evidence and Listing to the last-opened product
    needs validating with a seller. An alternative is a "My listings" index.
 4. **Second marketplace data.** Kilimall and Jiji show "Research data coming soon" until their
    robots/terms reviews and collectors exist (`IMPLEMENTATION_PLAN.md`, Phase B).
 Resolved on Nov 10:
-- Fee assumption syncs across devices (Phase 1).
+- Fee assumption syncs across devices (step 2).
 - Banned-word handling (section 6.1).
-- Draft migration ordering and image gate (Phase 4 status).
+- Draft migration ordering (step 5). Its image gate was removed with photo upload.
 - Local `main` reset to `origin/main`. Its earlier commit and the uncommitted draft work are
   preserved on `backup/local-main-2026-11-10`.

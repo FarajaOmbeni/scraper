@@ -2,19 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { ImageQualityPanel } from "@/components/image-quality-panel";
-import { assessImageQuality } from "@/lib/image-quality";
 import { formatMoney, formatScore, sentenceCase, type Opportunity } from "@/lib/research";
-
-const DEMO_IMAGE_QUALITY = assessImageQuality({
-  width: 1500,
-  height: 1500,
-  laplacianVariance: 78,
-  subjectCoverageBps: 5_810,
-  sourceMinPaddingBps: 420,
-  whiteBorderBps: 10_000,
-  edgeDensityBps: 860,
-});
 
 const DEMO_OPPORTUNITIES: Opportunity[] = [
   {
@@ -288,17 +276,6 @@ export function DemoDesk({ onExit }: { onExit: () => void }) {
                   <li key={`${explanation.component}-${index}`}><span>{String(index + 1).padStart(2, "0")}</span><p>{explanation.message}</p></li>
                 ))}
               </ul>
-            </section>
-            <section className="demo-image-gate">
-              <div className="detail-section-heading">
-                <div><p className="kicker">Next in the workflow</p><h3>Listing image gate</h3></div>
-                <span>Runs on device</span>
-              </div>
-              <p className="scenario-intro">
-                After you upload a product photo, the prepared 1500 × 1500 result is checked before
-                you can retain it. This sample shows a passing result.
-              </p>
-              <ImageQualityPanel report={DEMO_IMAGE_QUALITY} />
             </section>
             <div className="warning-note"><strong>Preview data</strong><p>These numbers are illustrative. Connected workspaces only show source-backed, publishable recommendations.</p></div>
             <div className="detail-actions">

@@ -1,6 +1,0 @@
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_replace_me
-R2_BUCKET=jumia-scraper-private
-R2_ENDPOINT_URL=https://your-account-id.r2.cloudflarestorage.com
-R2_ACCESS_KEY_ID=replace_with_bucket_scoped_key
-R2_SECRET_ACCESS_KEY=replace_with_bucket_scoped_secret

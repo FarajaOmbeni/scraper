@@ -116,37 +116,30 @@ optional alert-test latency are retained in the payload as non-blocking operatio
 
 ## 6. Deploy the MVP web shell
 
-The `apps/web` Next.js application exports static files, talks to Supabase with the publishable
-browser key and uses a Pages Function only to sign and verify private R2 image transfers. In
-Cloudflare Pages:
+The `apps/web` Next.js application exports static files and talks to Supabase directly with the
+publishable browser key. It has no server functions, so any static host works. It is deployed on
+Vercel:
 
-1. Connect this repository and set `apps/web` as the Pages root directory so Cloudflare discovers
-   `apps/web/functions` alongside the static export.
-2. Use `npm ci && npm run build` as the build command.
-3. Use `out` as the output directory and Node.js 22 as the runtime.
-4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as build variables.
-5. Add `R2_BUCKET` and `R2_ENDPOINT_URL` as runtime variables. Add `R2_ACCESS_KEY_ID` and
-   `R2_SECRET_ACCESS_KEY` as encrypted runtime secrets; the token must be restricted to object
-   read/write on this bucket.
-6. Set the private bucket CORS policy for the deployed origin. Allow only `GET` and `PUT`, allow the
-   `Content-Type` header and expose `ETag`. Add the local Pages development origin separately when
-   testing locally; do not use a wildcard production origin. See [`IMAGE_UPLOADS.md`](IMAGE_UPLOADS.md)
-   for the exact policy.
-7. Set the Supabase Auth site URL to the deployed origin and add
+1. Import this repository as a Vercel project and set the **Root Directory** to `apps/web`.
+   Vercel detects Next.js; keep the default install and build commands (`npm run build`).
+2. Use Node.js 22.
+3. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` as environment
+   variables. They are inlined at build time, so redeploy after changing them.
+4. Set the Supabase Auth site URL to the deployed origin and add
    `https://your-domain.example/auth/callback/` to its redirect allow-list.
-8. Confirm migrations `20260908_0012` through `20261110_0021` have run before onboarding a user.
+5. Confirm migrations `20260908_0012` through `20261110_0021` have run before onboarding a user.
 
 Create one real Auth test user, complete onboarding, then repeat the isolation check in
 [`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the
-publishable key; a service-role key in Pages variables or generated assets is a release blocker.
+publishable key; a service-role key in Vercel variables or generated assets is a release blocker.
 After onboarding, the research desk should either show tenant-filtered publishable opportunities or
 the explicit collection/preparing state. A direct browser query to `opportunity_scores` or the raw
 observation tables must be denied; the two research RPCs are the browser read boundary.
 For a recommendation with verified fee evidence, change the target margin and confirm the buying
 ceiling recalculates. The `calculate_tenant_buying_scenario` RPC must reject the same score when
 called under a user outside the tenant.
-Retain one quality-approved image, create its deterministic initial listing draft and confirm a
-second user cannot select the corresponding `listing_drafts` row or call
+Start a listing workspace, create its deterministic initial listing draft and confirm a second user
+cannot select the corresponding `listing_drafts` row or call
 `create_tenant_listing_draft` for that project.
 
 ## 7. Cohort rotation and reset

@@ -63,7 +63,7 @@ the row's `updated_at` timestamp.
 
 The listing handoff calls `start_tenant_listing_project` with the tenant and saved-opportunity IDs.
 Its returned project displays both the workspace and immutable recommendation references before any
-image is accepted. The handoff contract is documented in
+listing draft is created. The handoff contract is documented in
 [`LISTING_IDENTITY.md`](LISTING_IDENTITY.md).
 
 The buying-cost panel calls `calculate_tenant_buying_scenario` with the same tenant and score IDs.

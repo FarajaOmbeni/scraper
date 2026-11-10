@@ -34,25 +34,6 @@ export type ListingProject = {
   updated_at: string;
 };
 
-export type ListingImageAsset = {
-  id: string;
-  listing_project_id: string;
-  opportunity_score_id: string;
-  source_image_asset_id: string | null;
-  asset_role: "ORIGINAL" | "PROCESSED";
-  original_filename: string;
-  content_type: string;
-  size_bytes: number;
-  content_sha256: string;
-  width_pixels: number | null;
-  height_pixels: number | null;
-  processing_profile: string | null;
-  processing_metadata: Record<string, unknown> | null;
-  status: "PENDING_UPLOAD" | "UPLOADED";
-  created_at: string;
-  uploaded_at: string | null;
-};
-
 export type ListingDraftRecord = {
   listing_draft_id: string;
   listing_project_id: string;

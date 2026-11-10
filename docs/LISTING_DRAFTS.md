@@ -6,9 +6,8 @@ from a marketplace listing.
 
 ## Generation boundary
 
-The composition desk opens only for a listing project with an uploaded `PROCESSED` image whose
-retained quality report is `pass` or an explicitly reviewed `warning`. The observed marketplace
-title and price are starting values, not asserted product facts. The seller must supply three
+The composition desk opens for any started listing project. Drafting does not require a product
+image; image upload was removed from the product. The observed marketplace title and price are starting values, not asserted product facts. The seller must supply three
 category-specific facts and confirm the package contents before generation.
 
 The five versioned templates ask for:
@@ -50,8 +49,7 @@ create_tenant_listing_draft(
 )
 ```
 
-It derives the user from the Supabase JWT, checks project membership, verifies the quality-approved
-image dependency and binds the draft to the project's tenant and exact recommendation. A repeated
+It derives the user from the Supabase JWT, checks project membership and binds the draft to the project's tenant and exact recommendation. A repeated
 request with identical content is idempotent. A different second initial draft is rejected.
 
 Generated draft content is immutable and tenant-readable under RLS. Browser roles receive no direct

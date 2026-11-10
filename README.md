@@ -4,8 +4,8 @@ The repository contains a working research-to-listing foundation for online mark
 starting with Jumia Kenya as the first data source: an autonomous, robots-aware collector;
 append-only marketplace evidence; rolling features and explainable scores; fee-aware buying
 scenarios; and the tenant-isolated SokoScope web application. The seller workflow
-currently reaches sourcing, immutable listing-project handoff, private image upload, local white-
-canvas processing, deterministic image-quality review and strict category-template listing drafts.
+currently reaches sourcing, immutable listing-project handoff and strict category-template listing
+drafts.
 Marketplace content validation, approval history and export are the next product slice.
 
 The full delivery roadmap is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
@@ -39,14 +39,9 @@ Auth, creates an RLS-isolated seller workspace, lets the seller select the five 
 categories, and presents publishable opportunities with their price history and score evidence.
 Sellers can adjust a target margin and see the resulting maximum landed buying cost with a
 traceable fee/risk allocation when verified fee data is attached to that recommendation.
-`npm run build --prefix apps/web` creates a static `apps/web/out` deployment for Cloudflare Pages.
-Private product-image originals use a tenant-scoped signed-upload boundary documented in
-[`docs/IMAGE_UPLOADS.md`](docs/IMAGE_UPLOADS.md).
-Approved 1500×1500 white-canvas derivatives are prepared locally as documented in
-[`docs/IMAGE_PROCESSING.md`](docs/IMAGE_PROCESSING.md).
-Unsuitable derivatives are blocked by deterministic dimension, sharpness, coverage and crop checks;
-heuristic text/watermark warnings require explicit visual acknowledgement.
-Once an approved derivative exists, the seller can create an immutable initial draft from a strict,
+`npm run build --prefix apps/web` creates a static `apps/web/out` export; the live app is deployed
+on Vercel with `apps/web` as the project root (see [`docs/DEPLOY_FREE.md`](docs/DEPLOY_FREE.md)).
+Once a listing workspace starts, the seller can create an immutable initial draft from a strict,
 versioned category template without an AI service. See
 [`docs/LISTING_DRAFTS.md`](docs/LISTING_DRAFTS.md).
 Never put a Supabase service-role key in the web environment.
@@ -199,8 +194,8 @@ The interactive pre-sourcing calculation is documented in
 [`docs/BUYING_SCENARIOS.md`](docs/BUYING_SCENARIOS.md).
 Saved recommendations now include a tenant-isolated sourcing tracker for the working landed cost,
 notes, and progress from evaluation through purchase.
-An immutable listing-project handoff then carries the exact saved recommendation into the upcoming
-image and listing stages; see [`docs/LISTING_IDENTITY.md`](docs/LISTING_IDENTITY.md).
+An immutable listing-project handoff then carries the exact saved recommendation into the listing
+stage; see [`docs/LISTING_IDENTITY.md`](docs/LISTING_IDENTITY.md).
 
 ## MVP tenant foundation
 

@@ -32,8 +32,8 @@ Current collector status:
   shop and confirmed its active `jumia-ke` business client.
 - A bounded live capability audit has confirmed read access to shops, categories, products,
   stock and orders. No marketplace write capability has been exercised.
-- The initial hosted database is Supabase Free PostgreSQL. The customer-facing free tier will use
-  Cloudflare Pages/Workers and Supabase Auth.
+- The initial hosted database is Supabase Free PostgreSQL. The customer-facing web app is a
+  static Next.js export deployed on Vercel with Supabase Auth.
 - The first MVP-001 foundation now models seller workspaces, memberships, category preferences and
   saved-opportunity workflow state. Supabase JWT identity, an authenticated bootstrap RPC and
   PostgreSQL RLS isolate all seller-owned rows. A mobile-first static Next.js app implements
@@ -42,8 +42,10 @@ Current collector status:
 - AWS infrastructure for RDS, ECS Fargate, EventBridge Scheduler, SQS, CloudWatch and SNS remains
   implemented but is a later scale-up path. Its schedule defaults to disabled.
 - Image-based product search is not part of the product. A product selected from a recommendation
-  retains its identity through sourcing and listing; the uploaded image is used only for listing
-  compliance.
+  retains its identity through sourcing and listing.
+- Seller photo upload and in-browser image processing were removed on 2026-11-10 when the web app
+  moved to Vercel. The `listing_image_assets` table (migrations 0018–0019) remains in the database
+  but is unused; listing drafts no longer require an approved image.
 
 ## 1. Assumptions
 
@@ -76,7 +78,6 @@ A seller can:
 - See ranked opportunities with supporting signals and confidence.
 - See the market price range, fee breakdown, and maximum landed buying cost for a target margin.
 - Enter an actual landed cost and calculate a recommended price and expected profit.
-- Upload and process a product image.
 - Generate and review Jumia-formatted listing content.
 - Export a listing package for manual upload if direct API publishing is not yet approved.
 
@@ -438,16 +439,9 @@ Work:
 - [x] Carry the selected recommendation ID through a tenant-scoped listing-project identity spine.
   A composite foreign key binds each project to the exact saved recommendation and score, and all
   forthcoming image and listing records must use that project instead of rediscovering a product.
-- [x] Add image upload using signed R2 object-storage URLs. Original image records inherit the
-  immutable tenant/project/recommendation identity, while a Cloudflare Pages Function issues a
-  ten-minute content-type-bound PUT URL and verifies the private R2 object before completion.
-- [x] Apply browser/local background processing, a pure-white canvas and a 1500×1500 output without
-  a paid per-image API in the launch tier. A deterministic edge-connected backdrop cleanup runs on
-  the seller's device, retains a review preview, and stores the approved derivative with its source
-  image and processing recipe.
-- [x] Validate dimensions, blur, mask coverage, cropping and likely watermark/text issues. A
-  versioned local quality report now evaluates the finished canvas, explains every result, blocks
-  unsuitable derivatives, and retains its metrics with the approved processing recipe.
+- [~] ~~Image upload, local white-canvas processing and image-quality validation.~~ Built, then
+  removed on 2026-11-10 when the web app moved to Vercel (the signed-upload endpoint was a
+  Cloudflare Pages Function). The unused `listing_image_assets` table remains.
 - [x] Generate a first listing draft from deterministic category templates with strict JSON Schema
   output; keep metered AI behind a disabled feature flag. Five reviewed templates accept only
   seller-confirmed facts, while browser and PostgreSQL validators reject unknown or malformed
@@ -472,7 +466,6 @@ Exit gate:
 - The price result cannot be shown as profitable without a landed-cost input or explicit maximum-buy-cost framing.
 - At least 90 percent of an internal listing test set passes deterministic schema validation.
 - All generated output remains reviewable and editable before export/submission.
-- Ten representative image uploads are processed successfully and retain their originals.
 
 ### Phase F — Automation MVP and internal store, weeks 10–16
 
@@ -721,10 +714,9 @@ Required runbooks:
     confidence-aware missing signals, a 14-day publication boundary, operator CLI and historical
     public-signal backtesting.**
 18. `MVP-001` — Mobile-first research dashboard after `SCORE-001` provides its required signals.
-    **In progress: authentication, RLS, research, pricing scenarios, sourcing, listing identity,
-    private original upload, local white-canvas processing, deterministic image-quality review and
-    strict category-template initial drafts are implemented. Marketplace content validation,
-    approval history and manual export remain.**
+    **In progress: authentication, RLS, research, pricing scenarios, sourcing, listing identity
+    and strict category-template initial drafts are implemented (image upload was removed).
+    Marketplace content validation, approval history and manual export remain.**
 19. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.

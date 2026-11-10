@@ -20,7 +20,6 @@ import { getSupabaseBrowserClient } from "@/lib/supabase";
 type ListingDraftPanelProps = {
   listingProject: ListingProject;
   opportunity: Opportunity;
-  hasQualityCheckedImage: boolean;
   onProjectDrafting: () => void;
 };
 
@@ -65,7 +64,6 @@ function DraftPreview({ content }: { content: ListingDraftContent }) {
 export function ListingDraftPanel({
   listingProject,
   opportunity,
-  hasQualityCheckedImage,
   onProjectDrafting,
 }: ListingDraftPanelProps) {
   const template = templateForCategory(opportunity.category_key);
@@ -150,7 +148,7 @@ export function ListingDraftPanel({
 
   async function generateDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draftResult.content || busy || !hasQualityCheckedImage) return;
+    if (!draftResult.content || busy) return;
     setBusy(true);
     setMessage(undefined);
     const result = await getSupabaseBrowserClient().rpc("create_tenant_listing_draft", {
@@ -229,15 +227,6 @@ export function ListingDraftPanel({
         </div>
         <span>{template.name} · no AI</span>
       </div>
-      {!hasQualityCheckedImage ? (
-        <div className="draft-image-gate">
-          <i aria-hidden="true">03</i>
-          <div>
-            <strong>Approve one quality-checked image first.</strong>
-            <span>The listing desk unlocks after the image step retains a passing derivative.</span>
-          </div>
-        </div>
-      ) : (
         <form className="listing-draft-workbench" onSubmit={(event) => void generateDraft(event)}>
           <div className="draft-instructions">
             <span>Reviewed category template</span>
@@ -334,7 +323,6 @@ export function ListingDraftPanel({
           </div>
           {message ? <p className="workflow-error" role="alert">{message}</p> : null}
         </form>
-      )}
     </section>
   );
 }

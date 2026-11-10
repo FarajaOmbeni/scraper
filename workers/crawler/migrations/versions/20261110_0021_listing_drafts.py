@@ -268,19 +268,6 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'listing draft identity does not match its recommendation'
                     USING ERRCODE = '22023';
             END IF;
-            IF NOT EXISTS (
-                SELECT 1
-                FROM public.listing_image_assets AS image
-                WHERE image.listing_project_id = project_record.id
-                  AND image.asset_role = 'PROCESSED'
-                  AND image.status = 'UPLOADED'
-                  -- IMAGE_QUALITY_V1 stores an upper-case status; REJECT derivatives
-                  -- cannot be retained, but the gate still refuses them explicitly.
-                  AND image.processing_metadata->'quality'->>'status' IN ('PASS', 'WARNING')
-            ) THEN
-                RAISE EXCEPTION 'approve a quality-checked listing image before drafting'
-                    USING ERRCODE = '22023';
-            END IF;
 
             INSERT INTO public.listing_drafts (
                 tenant_id,
