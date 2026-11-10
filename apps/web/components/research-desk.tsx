@@ -3,13 +3,8 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
-import { ImageQualityPanel } from "@/components/image-quality-panel";
 import { RESEARCH_CATEGORIES } from "@/lib/categories";
-import {
-  LISTING_IMAGE_SIZE,
-  processListingImage,
-  type ProcessedListingImage,
-} from "@/lib/image-processing";
+import { ListingDraftPanel } from "@/components/listing-draft-panel";
 import {
   explanationText,
   feeLabel,
@@ -21,12 +16,21 @@ import {
   type BuyingScenario,
   type HistoryPoint,
   type LandedCostScenario,
-  type ListingImageAsset,
   type ListingProject,
   type Opportunity,
   type SavedOpportunityWorkflow,
   type SourcingStatus,
 } from "@/lib/research";
+import {
+  DEFAULT_FEE_ASSUMPTION_BPS,
+  MAX_FEE_ASSUMPTION_BPS,
+  estimateBuyingScenario,
+  estimateLandedCostScenarios,
+  formatFeePercent,
+  loadFeeAssumption,
+  parseFeePercent,
+  storeFeeAssumption,
+} from "@/lib/fee-assumption";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Workspace = {
@@ -144,12 +148,15 @@ function LandedCostComparison({
   opportunity,
   tenantId,
   buyingScenario,
+  feeAssumptionBps,
   landedCost,
   onLandedCostChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
   buyingScenario: BuyingScenario;
+  /** Seller fee assumption in basis points, or null when verified fees apply. */
+  feeAssumptionBps: number | null;
   landedCost: string;
   onLandedCostChange: (value: string) => void;
 }) {
@@ -170,6 +177,18 @@ function LandedCostComparison({
 
     const landedCostMinor = Math.round(majorUnits * 100);
     setComparisonError(undefined);
+    if (feeAssumptionBps !== null) {
+      setComparisons(
+        estimateLandedCostScenarios(
+          opportunity,
+          landedCostMinor,
+          buyingScenario.target_margin_bps,
+          feeAssumptionBps,
+        ),
+      );
+      setComparisonState("ready");
+      return;
+    }
     setComparisonState("loading");
     const result = await getSupabaseBrowserClient().rpc("compare_tenant_landed_cost", {
       selected_tenant_id: tenantId,
@@ -210,7 +229,10 @@ function LandedCostComparison({
       </div>
       <p>
         Include unit cost, freight and duty. We will project profit at the 14-day low, observed
-        price and 14-day high using the verified deductions attached to this recommendation.
+        price and 14-day high using{" "}
+        {feeAssumptionBps === null
+          ? "the verified deductions attached to this recommendation."
+          : `your ${formatFeePercent(feeAssumptionBps)} fee assumption plus the standard return and cancellation allowances.`}
       </p>
       <form className="landed-form" onSubmit={compare}>
         <label htmlFor={`landed-cost-${opportunity.opportunity_score_id}`}>Landed cost per unit</label>
@@ -288,23 +310,40 @@ function BuyingScenarioPanel({
   tenantId,
   landedCost,
   onLandedCostChange,
+  feeAssumptionBps,
+  onFeeAssumptionChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
   landedCost: string;
   onLandedCostChange: (value: string) => void;
+  feeAssumptionBps: number;
+  onFeeAssumptionChange: (feeBps: number) => void;
 }) {
   const startingMargin = Math.round(opportunity.target_margin_bps / 100);
-  const scenarioAvailable = opportunity.maximum_landed_cost_minor !== null;
+  // Verified fee evidence always wins; the seller's assumption only fills the gap.
+  const verified = opportunity.maximum_landed_cost_minor !== null;
   const [targetMargin, setTargetMargin] = useState(String(startingMargin));
-  const [scenario, setScenario] = useState<BuyingScenario>();
-  const [scenarioState, setScenarioState] = useState<
-    "loading" | "ready" | "unavailable" | "error"
-  >(scenarioAvailable ? "loading" : "unavailable");
+  const [appliedMarginBps, setAppliedMarginBps] = useState(opportunity.target_margin_bps);
+  const [feeDraft, setFeeDraft] = useState(String(feeAssumptionBps / 100));
+  const [verifiedScenario, setVerifiedScenario] = useState<BuyingScenario>();
+  const [scenarioState, setScenarioState] = useState<"loading" | "ready" | "error">(
+    verified ? "loading" : "ready",
+  );
   const [scenarioError, setScenarioError] = useState<string>();
+  const scenario = verified
+    ? verifiedScenario
+    : estimateBuyingScenario(opportunity, appliedMarginBps, feeAssumptionBps);
+  const feeDraftValid = parseFeePercent(feeDraft) !== null;
+
+  function changeFeeDraft(value: string) {
+    setFeeDraft(value);
+    const parsed = parseFeePercent(value);
+    if (parsed !== null) onFeeAssumptionChange(parsed);
+  }
 
   useEffect(() => {
-    if (!scenarioAvailable) return;
+    if (!verified) return;
     let active = true;
     void getSupabaseBrowserClient()
       .rpc("calculate_tenant_buying_scenario", {
@@ -319,13 +358,13 @@ function BuyingScenarioPanel({
           setScenarioState("error");
           return;
         }
-        setScenario(result.data[0] as BuyingScenario);
+        setVerifiedScenario(result.data[0] as BuyingScenario);
         setScenarioState("ready");
       });
     return () => {
       active = false;
     };
-  }, [opportunity.opportunity_score_id, opportunity.target_margin_bps, scenarioAvailable, tenantId]);
+  }, [opportunity.opportunity_score_id, opportunity.target_margin_bps, verified, tenantId]);
 
   async function calculate(percent: number) {
     if (!Number.isInteger(percent) || percent < 0 || percent >= 100) {
@@ -334,7 +373,12 @@ function BuyingScenarioPanel({
       return;
     }
     setTargetMargin(String(percent));
+    setAppliedMarginBps(percent * 100);
     setScenarioError(undefined);
+    if (!verified) {
+      setScenarioState("ready");
+      return;
+    }
     setScenarioState("loading");
     const result = await getSupabaseBrowserClient().rpc("calculate_tenant_buying_scenario", {
       selected_tenant_id: tenantId,
@@ -346,7 +390,7 @@ function BuyingScenarioPanel({
       setScenarioState("error");
       return;
     }
-    setScenario(result.data[0] as BuyingScenario);
+    setVerifiedScenario(result.data[0] as BuyingScenario);
     setScenarioState("ready");
   }
 
@@ -372,16 +416,52 @@ function BuyingScenarioPanel({
           <p className="kicker">Buying ceiling</p>
           <h3 id="scenario-title">Set your target margin</h3>
         </div>
-        <span>Observed price anchored</span>
+        <span>{verified ? "Verified fees" : "Your fee assumption"}</span>
       </div>
       <p className="scenario-intro">
         Start from {formatMoney(opportunity.market_price_minor, opportunity.currency)}, then choose
-        the profit buffer you want to protect. The fee and risk deductions stay tied to this exact
-        recommendation.
+        the profit buffer you want to protect.{" "}
+        {verified
+          ? "The fee and risk deductions stay tied to this exact recommendation."
+          : "No verified Jumia fee schedule is attached yet, so the marketplace fee uses your own assumption. Set it to the commission you actually pay in this category."}
       </p>
 
-      {scenarioAvailable ? (
-        <>
+      {!verified ? (
+        <div className="custom-margin fee-assumption">
+          <label htmlFor={`fee-assumption-${opportunity.opportunity_score_id}`}>
+            Jumia fee assumption
+          </label>
+          <div>
+            <input
+              id={`fee-assumption-${opportunity.opportunity_score_id}`}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={MAX_FEE_ASSUMPTION_BPS / 100}
+              step="0.1"
+              value={feeDraft}
+              onChange={(event) => changeFeeDraft(event.target.value)}
+              aria-invalid={!feeDraftValid}
+              aria-describedby={`fee-assumption-help-${opportunity.opportunity_score_id}`}
+            />
+            <span>%</span>
+            <button
+              type="button"
+              disabled={feeAssumptionBps === DEFAULT_FEE_ASSUMPTION_BPS}
+              onClick={() => changeFeeDraft(String(DEFAULT_FEE_ASSUMPTION_BPS / 100))}
+            >
+              Reset to {formatFeePercent(DEFAULT_FEE_ASSUMPTION_BPS)}
+            </button>
+          </div>
+          <small id={`fee-assumption-help-${opportunity.opportunity_score_id}`}>
+            {feeDraftValid
+              ? `Applied as ${formatFeePercent(feeAssumptionBps)} of the selling price. Saved for this workspace on this device.`
+              : `Enter a percentage from 0 to ${MAX_FEE_ASSUMPTION_BPS / 100}. Still using ${formatFeePercent(feeAssumptionBps)}.`}
+          </small>
+        </div>
+      ) : null}
+
+      <>
           <div className="margin-presets" aria-label="Suggested target margins">
             {[15, 20, 25, 30].map((percent) => (
               <button
@@ -460,529 +540,29 @@ function BuyingScenarioPanel({
                   <div key={fee.charge_type}>
                     <span>
                       {feeLabel(fee.charge_type)}
-                      {fee.rate_bps === null ? "" : ` · ${formatScore(fee.rate_bps)}`}
+                      {fee.rate_bps === null ? "" : ` · ${formatFeePercent(fee.rate_bps)}`}
                     </span>
                     <strong>{formatMoney(fee.amount_minor, scenario.currency)}</strong>
                   </div>
                 ))}
               </details>
               <LandedCostComparison
-                key={scenario.target_margin_bps}
+                key={`${scenario.target_margin_bps}-${verified ? "verified" : feeAssumptionBps}`}
                 opportunity={opportunity}
                 tenantId={tenantId}
                 buyingScenario={scenario}
+                feeAssumptionBps={verified ? null : feeAssumptionBps}
                 landedCost={landedCost}
                 onLandedCostChange={onLandedCostChange}
               />
               <small className="scenario-version">
-                Based on {scenario.fee_rule_ids.length} verified fee rules · {scenario.algorithm_version}
+                {verified
+                  ? `Based on ${scenario.fee_rule_ids.length} verified fee rules · ${scenario.algorithm_version}`
+                  : `Estimate using your ${formatFeePercent(feeAssumptionBps)} fee assumption, not a verified Jumia fee schedule · ${scenario.algorithm_version}`}
               </small>
             </div>
           ) : null}
-        </>
-      ) : (
-        <div className="scenario-unavailable">
-          <span aria-hidden="true">○</span>
-          <div>
-            <strong>Verified fee schedule required</strong>
-            <p>
-              This recommendation has no reviewed fee rules attached, so SokoScope will not guess
-              a buying ceiling. The calculator unlocks automatically after an operator imports the
-              verified schedule and the next score is generated.
-            </p>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-type UploadStage =
-  | "idle"
-  | "fingerprinting"
-  | "signing"
-  | "uploading"
-  | "verifying"
-  | "done"
-  | "error";
-
-type UploadApiAsset = Omit<ListingImageAsset, "id"> & { image_asset_id: string };
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-
-async function imageDigest(file: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function imageAssetFromApi(asset: UploadApiAsset): ListingImageAsset {
-  return {
-    ...asset,
-    id: asset.image_asset_id,
-    source_image_asset_id: asset.source_image_asset_id ?? null,
-    asset_role: asset.asset_role ?? "ORIGINAL",
-    width_pixels: asset.width_pixels ?? null,
-    height_pixels: asset.height_pixels ?? null,
-    processing_profile: asset.processing_profile ?? null,
-    processing_metadata: asset.processing_metadata ?? null,
-  };
-}
-
-function ImageUploadPanel({
-  listingProject,
-  session,
-  onProjectImaging,
-}: {
-  listingProject: ListingProject;
-  session: Session;
-  onProjectImaging: () => void;
-}) {
-  const [assets, setAssets] = useState<ListingImageAsset[]>([]);
-  const [assetsState, setAssetsState] = useState<LoadState>("loading");
-  const [file, setFile] = useState<File>();
-  const [previewUrl, setPreviewUrl] = useState<string>();
-  const [stage, setStage] = useState<UploadStage>("idle");
-  const [message, setMessage] = useState<string>();
-  const [processedImage, setProcessedImage] = useState<ProcessedListingImage>();
-  const [processedPreviewUrl, setProcessedPreviewUrl] = useState<string>();
-  const [processingSourceId, setProcessingSourceId] = useState<string>();
-  const [processingStage, setProcessingStage] = useState<
-    "idle" | "loading" | "processing" | "review" | "saving" | "done" | "error"
-  >("idle");
-  const [processingMessage, setProcessingMessage] = useState<string>();
-
-  useEffect(() => {
-    let active = true;
-    void getSupabaseBrowserClient()
-      .from("listing_image_assets")
-      .select(
-        "id,listing_project_id,opportunity_score_id,source_image_asset_id,asset_role,original_filename,content_type,size_bytes,content_sha256,width_pixels,height_pixels,processing_profile,processing_metadata,status,created_at,uploaded_at",
-      )
-      .eq("listing_project_id", listingProject.listing_project_id)
-      .order("created_at", { ascending: true })
-      .then((result) => {
-        if (!active) return;
-        if (result.error) {
-          setMessage(result.error.message);
-          setStage("error");
-          setAssetsState("error");
-          return;
-        }
-        setAssets((result.data ?? []) as ListingImageAsset[]);
-        setAssetsState("ready");
-      });
-    return () => {
-      active = false;
-    };
-  }, [listingProject.listing_project_id]);
-
-  useEffect(
-    () => () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    },
-    [previewUrl],
-  );
-
-  useEffect(
-    () => () => {
-      if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
-    },
-    [processedPreviewUrl],
-  );
-
-  function chooseFile(selected: File | undefined) {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(undefined);
-    setFile(undefined);
-    setStage("idle");
-    setMessage(undefined);
-    if (!selected) return;
-    if (!ACCEPTED_IMAGE_TYPES.has(selected.type)) {
-      setStage("error");
-      setMessage("Use a JPEG, PNG, or WebP image.");
-      return;
-    }
-    if (selected.size < 1 || selected.size > MAX_IMAGE_BYTES) {
-      setStage("error");
-      setMessage("Choose an image between 1 byte and 10 MB.");
-      return;
-    }
-    setFile(selected);
-    setPreviewUrl(URL.createObjectURL(selected));
-  }
-
-  async function apiRequest<T>(body: object): Promise<T> {
-    const response = await fetch("/api/images", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-    const result = (await response.json().catch(() => ({}))) as T & { error?: string };
-    if (!response.ok) {
-      throw new Error(result.error ?? "Image storage is temporarily unavailable.");
-    }
-    return result;
-  }
-
-  async function uploadImage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!file || ["fingerprinting", "signing", "uploading", "verifying"].includes(stage)) {
-      return;
-    }
-    try {
-      setMessage(undefined);
-      setStage("fingerprinting");
-      const sha256 = await imageDigest(file);
-      setStage("signing");
-      const signed = await apiRequest<{
-        asset: UploadApiAsset;
-        alreadyUploaded: boolean;
-        uploadUrl?: string;
-      }>({
-        action: "sign",
-        listingProjectId: listingProject.listing_project_id,
-        originalFilename: file.name,
-        contentType: file.type,
-        sizeBytes: file.size,
-        sha256,
-      });
-
-      let completed = signed.asset;
-      if (!signed.alreadyUploaded) {
-        if (!signed.uploadUrl) throw new Error("The signed upload URL was not returned.");
-        setStage("uploading");
-        const upload = await fetch(signed.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file,
-        });
-        if (!upload.ok) {
-          throw new Error("R2 rejected the image. Try the upload again.");
-        }
-        setStage("verifying");
-        const verified = await apiRequest<{ asset: UploadApiAsset }>({
-          action: "complete",
-          imageAssetId: signed.asset.image_asset_id,
-        });
-        completed = verified.asset;
-      }
-
-      const normalized = imageAssetFromApi(completed);
-      setAssets((current) => [
-        ...current.filter((asset) => asset.id !== normalized.id),
-        normalized,
-      ]);
-      setStage("done");
-      setMessage(
-        signed.alreadyUploaded
-          ? "This original was already retained."
-          : "Original retained securely in R2.",
-      );
-      onProjectImaging();
-    } catch (error) {
-      setStage("error");
-      setMessage(error instanceof Error ? error.message : "The image could not be uploaded.");
-    }
-  }
-
-  async function prepareListingImage(asset: ListingImageAsset) {
-    if (asset.asset_role !== "ORIGINAL" || asset.status !== "UPLOADED") return;
-    if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
-    setProcessedPreviewUrl(undefined);
-    setProcessedImage(undefined);
-    setProcessingSourceId(asset.id);
-    setProcessingMessage(undefined);
-    try {
-      setProcessingStage("loading");
-      const signed = await apiRequest<{ downloadUrl: string; contentType: string }>({
-        action: "read",
-        imageAssetId: asset.id,
-      });
-      const response = await fetch(signed.downloadUrl);
-      if (!response.ok) {
-        throw new Error("The private original could not be loaded from R2.");
-      }
-      setProcessingStage("processing");
-      const result = await processListingImage(await response.blob());
-      setProcessedImage(result);
-      setProcessedPreviewUrl(URL.createObjectURL(result.blob));
-      setProcessingStage("review");
-      setProcessingMessage(result.metadata.quality.status === "REJECT"
-        ? "Automated checks rejected this result. Discard it and use a clearer original."
-        : result.metadata.quality.status === "WARNING"
-          ? "Review the flagged item and the cutout edges before retaining this image."
-          : "Automated checks passed. Review the cutout edges before retaining this image.");
-    } catch (error) {
-      setProcessingStage("error");
-      setProcessingMessage(
-        error instanceof Error ? error.message : "The listing image could not be prepared.",
-      );
-    }
-  }
-
-  async function retainProcessedImage() {
-    if (!processedImage || !processingSourceId || processingStage === "saving"
-      || processedImage.metadata.quality.status === "REJECT") return;
-    try {
-      setProcessingStage("saving");
-      setProcessingMessage("Fingerprinting and retaining the approved derivative…");
-      const sha256 = await imageDigest(processedImage.blob);
-      const signed = await apiRequest<{
-        asset: UploadApiAsset;
-        alreadyUploaded: boolean;
-        uploadUrl?: string;
-      }>({
-        action: "signProcessed",
-        sourceImageAssetId: processingSourceId,
-        sizeBytes: processedImage.blob.size,
-        sha256,
-        processingMetadata: processedImage.metadata,
-      });
-      let completed = signed.asset;
-      if (!signed.alreadyUploaded) {
-        if (!signed.uploadUrl) throw new Error("The derivative upload URL was not returned.");
-        const upload = await fetch(signed.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": "image/jpeg" },
-          body: processedImage.blob,
-        });
-        if (!upload.ok) throw new Error("R2 rejected the processed listing image.");
-        const verified = await apiRequest<{ asset: UploadApiAsset }>({
-          action: "complete",
-          imageAssetId: signed.asset.image_asset_id,
-        });
-        completed = verified.asset;
-      }
-      const normalized = imageAssetFromApi(completed);
-      setAssets((current) => [
-        ...current.filter((asset) => asset.id !== normalized.id),
-        normalized,
-      ]);
-      setProcessingStage("done");
-      setProcessingMessage(
-        signed.alreadyUploaded
-          ? "This listing-ready derivative was already retained."
-          : "Listing-ready 1500 × 1500 image retained in R2.",
-      );
-    } catch (error) {
-      setProcessingStage("error");
-      setProcessingMessage(
-        error instanceof Error ? error.message : "The processed image could not be retained.",
-      );
-    }
-  }
-
-  function discardProcessedPreview() {
-    if (processedPreviewUrl) URL.revokeObjectURL(processedPreviewUrl);
-    setProcessedPreviewUrl(undefined);
-    setProcessedImage(undefined);
-    setProcessingSourceId(undefined);
-    setProcessingStage("idle");
-    setProcessingMessage(undefined);
-  }
-
-  const busy = ["fingerprinting", "signing", "uploading", "verifying"].includes(stage);
-  const processingBusy = ["loading", "processing", "saving"].includes(processingStage);
-  const originals = assets.filter((asset) => asset.asset_role === "ORIGINAL");
-  const processedAssets = assets.filter((asset) => asset.asset_role === "PROCESSED");
-  const stageLabel: Record<UploadStage, string> = {
-    idle: "Ready for an original",
-    fingerprinting: "Fingerprinting locally…",
-    signing: "Securing a private upload…",
-    uploading: "Uploading original to R2…",
-    verifying: "Verifying stored object…",
-    done: "Original retained",
-    error: "Upload needs attention",
-  };
-
-  return (
-    <section
-      className="image-upload-panel"
-      aria-labelledby={`image-upload-${listingProject.listing_project_id}`}
-    >
-      <div className="image-upload-heading">
-        <div>
-          <p className="kicker">Original photography</p>
-          <h5 id={`image-upload-${listingProject.listing_project_id}`}>
-            Add the first product image.
-          </h5>
-        </div>
-        <span>{originals.length} original · {processedAssets.length} ready</span>
-      </div>
-      <p className="image-upload-explainer">
-        JPEG, PNG or WebP · 10 MB maximum. The original stays private and is preserved before any
-        cleanup.
-      </p>
-      <form className="image-upload-form" onSubmit={(event) => void uploadImage(event)}>
-        <label className={`image-dropzone ${file ? "selected" : ""}`}>
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            disabled={busy}
-            onChange={(event) => chooseFile(event.target.files?.[0])}
-          />
-          {previewUrl ? (
-            // This preview is a local object URL; private R2 originals are never made public.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Preview of selected product original" />
-          ) : (
-            <span className="image-dropzone-mark" aria-hidden="true">+</span>
-          )}
-          <span>
-            <strong>{file ? file.name : "Choose a product photo"}</strong>
-            <small>
-              {file
-                ? `${(file.size / 1024 / 1024).toFixed(2)} MB · choose another`
-                : "Tap to browse this device"}
-            </small>
-          </span>
-        </label>
-        <div className="image-upload-actions">
-          <span className={`upload-stage ${stage}`} role="status" aria-live="polite">
-            {stageLabel[stage]}
-          </span>
-          <button type="submit" disabled={!file || busy}>
-            {busy ? "Working…" : "Retain original"}
-          </button>
-        </div>
-      </form>
-      {message ? (
-        <p
-          className={stage === "error" ? "workflow-error" : "workflow-message"}
-          role={stage === "error" ? "alert" : "status"}
-        >
-          {message}
-        </p>
-      ) : null}
-      {assetsState === "loading" ? (
-        <p className="project-feedback">Reading retained originals…</p>
-      ) : null}
-      {originals.length > 0 ? (
-        <ul className="image-asset-list" aria-label="Retained original images">
-          {originals.map((asset) => (
-            <li className="original-asset" key={asset.id}>
-              <span aria-hidden="true">IMG</span>
-              <div>
-                <strong>{asset.original_filename}</strong>
-                <small>
-                  {(asset.size_bytes / 1024 / 1024).toFixed(2)} MB ·{" "}
-                  {asset.status === "UPLOADED" ? "verified in R2" : "upload pending"}
-                </small>
-              </div>
-              <i>{asset.content_sha256.slice(0, 8)}</i>
-              <button
-                type="button"
-                disabled={asset.status !== "UPLOADED" || processingBusy}
-                onClick={() => void prepareListingImage(asset)}
-              >
-                {processingBusy && processingSourceId === asset.id
-                  ? "Preparing…"
-                  : processedAssets.some((item) => item.source_image_asset_id === asset.id)
-                    ? "Prepare again"
-                    : "Prepare 1500²"}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {processingStage !== "idle" ? (
-        <div className={`processing-workbench ${processingStage} ${processedImage ? `quality-${processedImage.metadata.quality.status.toLowerCase()}` : ""}`}>
-          <div className="processing-workbench-heading">
-            <div>
-              <p className="kicker">Local image bench</p>
-              <h6>
-                {processingStage === "loading"
-                  ? "Opening the private original…"
-                  : processingStage === "processing"
-                    ? "Separating subject from backdrop…"
-                    : "Review the white-canvas result."}
-              </h6>
-            </div>
-            <span>On this device</span>
-          </div>
-          {processingBusy && !processedPreviewUrl ? (
-            <div className="processing-progress" role="status" aria-live="polite">
-              <i aria-hidden="true" />
-              <span>
-                <strong>{processingStage === "loading" ? "Decrypting the route" : "Building 2.25 million pixels"}</strong>
-                <small>Keep this sheet open while the browser works.</small>
-              </span>
-            </div>
-          ) : null}
-          {processedPreviewUrl && processedImage ? (
-            <div className="processed-review">
-              <div className="processed-preview-frame">
-                {/* This is the local derivative awaiting explicit retention. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={processedPreviewUrl} alt="Processed product on a pure-white square canvas" />
-                <span>{LISTING_IMAGE_SIZE} × {LISTING_IMAGE_SIZE}</span>
-              </div>
-              <div className="processing-facts">
-                <div><span>Output</span><strong>JPEG · pure white</strong></div>
-                <div><span>Backdrop removed</span><strong>{Math.round(processedImage.metadata.removedPixelBps / 100)}%</strong></div>
-                <div><span>Privacy</span><strong>Processed locally</strong></div>
-              </div>
-              <ImageQualityPanel report={processedImage.metadata.quality} />
-              <p>
-                Edge cleanup works best against a plain, contrasting backdrop. Zoom in visually:
-                fine cables, translucent pieces and similarly coloured backgrounds may need a new
-                source photo.
-              </p>
-              <div className="processed-review-actions">
-                <button
-                  type="button"
-                  disabled={processingStage === "saving"}
-                  onClick={discardProcessedPreview}
-                >
-                  {processingStage === "done" ? "Close preview" : "Discard preview"}
-                </button>
-                <button
-                  type="button"
-                  disabled={processingStage === "saving" || processingStage === "done"
-                    || processedImage.metadata.quality.status === "REJECT"}
-                  onClick={() => void retainProcessedImage()}
-                >
-                  {processingStage === "saving"
-                    ? "Retaining…"
-                    : processingStage === "done"
-                      ? "Retained"
-                      : processedImage.metadata.quality.status === "REJECT"
-                        ? "Blocked by quality checks"
-                        : processedImage.metadata.quality.status === "WARNING"
-                          ? "Approve warning & retain"
-                          : "Approve & retain"}
-                </button>
-              </div>
-            </div>
-          ) : null}
-          {processingMessage ? (
-            <p
-              className={processingStage === "error" ? "workflow-error" : "workflow-message"}
-              role={processingStage === "error" ? "alert" : "status"}
-            >
-              {processingMessage}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {processedAssets.length > 0 ? (
-        <div className="processed-asset-register">
-          <p className="kicker">Listing-ready register</p>
-          <ul aria-label="Listing-ready processed images">
-            {processedAssets.map((asset) => (
-              <li key={asset.id}>
-                <span aria-hidden="true">✓</span>
-                <div><strong>{asset.original_filename}</strong><small>{asset.width_pixels} × {asset.height_pixels} · white canvas retained</small></div>
-                <i>{asset.content_sha256.slice(0, 8)}</i>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      </>
     </section>
   );
 }
@@ -993,12 +573,16 @@ function OpportunityDetail({
   session,
   onClose,
   onSavedChange,
+  feeAssumptionBps,
+  onFeeAssumptionChange,
 }: {
   opportunity: Opportunity;
   workspace: Workspace;
   session: Session;
   onClose: () => void;
   onSavedChange: (scoreId: string, saved: boolean, status: SourcingStatus | null) => void;
+  feeAssumptionBps: number;
+  onFeeAssumptionChange: (feeBps: number) => void;
 }) {
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyState, setHistoryState] = useState<LoadState>("loading");
@@ -1296,11 +880,28 @@ function OpportunityDetail({
             </strong>
           </div>
           <div className="acid-cell">
-            <span>Maximum landed cost</span>
+            <span>
+              {opportunity.maximum_landed_cost_minor === null
+                ? "Estimated maximum landed cost"
+                : "Maximum landed cost"}
+            </span>
             <strong>
-              {formatMoney(opportunity.maximum_landed_cost_minor, opportunity.currency)}
+              {formatMoney(
+                opportunity.maximum_landed_cost_minor
+                  ?? estimateBuyingScenario(
+                    opportunity,
+                    opportunity.target_margin_bps,
+                    feeAssumptionBps,
+                  ).maximum_landed_cost_minor,
+                opportunity.currency,
+              )}
             </strong>
-            <small>At {formatScore(opportunity.target_margin_bps)} target margin</small>
+            <small>
+              At {formatScore(opportunity.target_margin_bps)} target margin
+              {opportunity.maximum_landed_cost_minor === null
+                ? ` · ${formatFeePercent(feeAssumptionBps)} fee assumption`
+                : ""}
+            </small>
           </div>
         </section>
 
@@ -1309,6 +910,8 @@ function OpportunityDetail({
           tenantId={workspace.id}
           landedCost={landedCostDraft}
           onLandedCostChange={setLandedCostDraft}
+          feeAssumptionBps={feeAssumptionBps}
+          onFeeAssumptionChange={onFeeAssumptionChange}
         />
 
         <section className="sourcing-section" aria-labelledby="sourcing-title">
@@ -1442,14 +1045,15 @@ function OpportunityDetail({
                 </div>
                 <p>
                   {listingProject
-                    ? "Every image and listing draft created next will belong to this workspace and its original recommendation."
-                    : "Start one listing workspace from this tracked decision. The recommendation—not the photo—will remain the product identity."}
+                    ? "Every listing draft created next will belong to this workspace and its original recommendation."
+                    : "Start one listing workspace from this tracked decision. The recommendation will remain the product identity."}
                 </p>
                 <ol className="identity-chain" aria-label="Recommendation identity chain">
                   <li className="complete"><span>01</span><strong>Recommendation</strong><small>Locked</small></li>
                   <li className="complete"><span>02</span><strong>Sourcing</strong><small>Linked</small></li>
-                  <li className={listingProject ? "current" : ""}><span>03</span><strong>Images</strong><small>{listingProject ? "In progress" : "Next"}</small></li>
-                  <li><span>04</span><strong>Listing</strong><small>Follows</small></li>
+                  <li className={listingProject ? "current" : ""}>
+                    <span>03</span><strong>Listing</strong><small>{listingProject?.status === "DRAFTING" ? "Drafting" : listingProject ? "In progress" : "Next"}</small>
+                  </li>
                 </ol>
                 {projectState === "loading" ? (
                   <p className="project-feedback" aria-live="polite">Checking for a listing workspace…</p>
@@ -1475,13 +1079,14 @@ function OpportunityDetail({
                       <div><span>Recommendation</span><strong>{listingProject.opportunity_score_id.slice(0, 8)}…</strong></div>
                       <div><span>Status</span><strong>{sentenceCase(listingProject.status)}</strong></div>
                     </div>
-                    <ImageUploadPanel
+                    <ListingDraftPanel
+                      key={listingProject.listing_project_id}
                       listingProject={listingProject}
-                      session={session}
-                      onProjectImaging={() =>
+                      opportunity={opportunity}
+                      onProjectDrafting={() =>
                         setListingProject((current) =>
-                          current && current.status === "STARTED"
-                            ? { ...current, status: "IMAGING" }
+                          current && ["STARTED", "IMAGING"].includes(current.status)
+                            ? { ...current, status: "DRAFTING" }
                             : current,
                         )
                       }
@@ -1609,6 +1214,12 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
   const [loadError, setLoadError] = useState<string>();
   const [activeCategory, setActiveCategory] = useState("all");
   const [selected, setSelected] = useState<Opportunity>();
+  const [feeAssumptionBps, setFeeAssumptionBps] = useState(() => loadFeeAssumption(workspace.id));
+
+  function changeFeeAssumption(feeBps: number) {
+    setFeeAssumptionBps(feeBps);
+    storeFeeAssumption(workspace.id, feeBps);
+  }
 
   const refresh = useCallback(async () => {
     setLoadState("loading");
@@ -1791,6 +1402,8 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
           session={session}
           onClose={() => setSelected(undefined)}
           onSavedChange={updateSaved}
+          feeAssumptionBps={feeAssumptionBps}
+          onFeeAssumptionChange={changeFeeAssumption}
         />
       ) : null}
     </main>

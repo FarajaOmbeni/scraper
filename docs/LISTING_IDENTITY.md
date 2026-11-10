@@ -17,7 +17,9 @@ possible to combine one tenant, another saved record and a third score. A tenant
 listing project for a saved opportunity, and the project identity and creator fields cannot be
 reassigned during an update.
 
-Future original-image, processed-image and listing-draft rows must reference `listing_projects.id`.
+Initial listing-draft rows reference `listing_projects.id` and the same immutable opportunity
+score. The unused `listing_image_assets` table (from the removed image-upload feature) follows the
+same rule.
 They must not accept a marketplace identity inferred from image similarity, file names, titles or
 URLs. If a sourced item differs from the recommendation, it must return to research as a different
 product.
@@ -46,10 +48,12 @@ mutation in this phase.
 
 ## Pipeline states
 
-The identity spine reserves `STARTED`, `IMAGING`, `DRAFTING`, `READY` and `EXPORTED`. This phase
-creates only `STARTED`. Later image and listing features advance the same project rather than making
-a new product record.
+The identity spine reserves `STARTED`, `IMAGING`, `DRAFTING`, `READY` and `EXPORTED`. Starting the
+workspace creates `STARTED`. `IMAGING` is retained for compatibility but is no longer used since
+image upload was removed. Creating the immutable initial category-template draft advances it to `DRAFTING`. Later validation,
+approval and export features advance it rather than making a new product record. See
+[`LISTING_DRAFTS.md`](LISTING_DRAFTS.md).
 
-The sourcing tracker presents the chain as Recommendation → Sourcing → Images → Listing. Once the
-workspace starts, the recommendation and project IDs are visible and image preparation is identified
-as the next available build step without pretending upload is already enabled.
+The sourcing tracker presents the chain as Recommendation → Sourcing → Listing. Once the workspace
+starts, the recommendation and project IDs are visible and the listing draft desk opens beneath
+them.

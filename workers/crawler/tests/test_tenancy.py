@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 import pytest
 from jumia_scraper.models import (
     AppTenant,
+    ImmutableObservationError,
+    ListingDraft,
     ListingImageAsset,
     ListingImageRole,
     ListingImageStatus,
@@ -319,6 +321,67 @@ def test_processed_listing_image_requires_fixed_white_canvas_shape(session: Sess
             processing_metadata={"removedPixelBps": 3000},
         )
     )
+
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_listing_draft_retains_project_and_recommendation_identity(session: Session) -> None:
+    user_id = uuid.uuid4()
+    score_id = uuid.uuid4()
+    tenant = AppTenant(name="Draft Seller", slug="draft-seller")
+    saved = SavedOpportunity(opportunity_score_id=score_id, created_by=user_id)
+    tenant.saved_opportunities.append(saved)
+    session.add(tenant)
+    session.flush()
+    project = ListingProject(
+        tenant_id=tenant.id,
+        saved_opportunity_id=saved.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        status=ListingProjectStatus.DRAFTING,
+    )
+    session.add(project)
+    session.flush()
+    draft = ListingDraft(
+        tenant_id=tenant.id,
+        listing_project_id=project.id,
+        opportunity_score_id=score_id,
+        created_by=user_id,
+        category_key="electronics",
+        generated_content={"schemaVersion": "listing-draft-v1"},
+    )
+    session.add(draft)
+    session.commit()
+
+    stored = session.scalar(select(ListingDraft))
+    assert stored is not None
+    assert stored.tenant_id == project.tenant_id
+    assert stored.listing_project_id == project.id
+    assert stored.opportunity_score_id == project.opportunity_score_id
+    assert stored.draft_number == 1
+    assert stored.schema_version == "listing-draft-v1"
+    assert stored.template_version == "deterministic-category-v1"
+
+    stored.category_key = "home-office"
+    with pytest.raises(ImmutableObservationError, match="generated listing drafts are immutable"):
+        session.commit()
+    session.rollback()
+
+
+def test_listing_project_allows_only_one_initial_draft(session: Session) -> None:
+    project_id = uuid.uuid4()
+    for _ in range(2):
+        session.add(
+            ListingDraft(
+                tenant_id=uuid.uuid4(),
+                listing_project_id=project_id,
+                opportunity_score_id=uuid.uuid4(),
+                created_by=uuid.uuid4(),
+                category_key="electronics",
+                generated_content={"schemaVersion": "listing-draft-v1"},
+            )
+        )
 
     with pytest.raises(IntegrityError):
         session.commit()
