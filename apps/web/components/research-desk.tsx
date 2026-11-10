@@ -27,6 +27,16 @@ import {
   type SavedOpportunityWorkflow,
   type SourcingStatus,
 } from "@/lib/research";
+import {
+  DEFAULT_FEE_ASSUMPTION_BPS,
+  MAX_FEE_ASSUMPTION_BPS,
+  estimateBuyingScenario,
+  estimateLandedCostScenarios,
+  formatFeePercent,
+  loadFeeAssumption,
+  parseFeePercent,
+  storeFeeAssumption,
+} from "@/lib/fee-assumption";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 
 type Workspace = {
@@ -144,12 +154,15 @@ function LandedCostComparison({
   opportunity,
   tenantId,
   buyingScenario,
+  feeAssumptionBps,
   landedCost,
   onLandedCostChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
   buyingScenario: BuyingScenario;
+  /** Seller fee assumption in basis points, or null when verified fees apply. */
+  feeAssumptionBps: number | null;
   landedCost: string;
   onLandedCostChange: (value: string) => void;
 }) {
@@ -170,6 +183,18 @@ function LandedCostComparison({
 
     const landedCostMinor = Math.round(majorUnits * 100);
     setComparisonError(undefined);
+    if (feeAssumptionBps !== null) {
+      setComparisons(
+        estimateLandedCostScenarios(
+          opportunity,
+          landedCostMinor,
+          buyingScenario.target_margin_bps,
+          feeAssumptionBps,
+        ),
+      );
+      setComparisonState("ready");
+      return;
+    }
     setComparisonState("loading");
     const result = await getSupabaseBrowserClient().rpc("compare_tenant_landed_cost", {
       selected_tenant_id: tenantId,
@@ -210,7 +235,10 @@ function LandedCostComparison({
       </div>
       <p>
         Include unit cost, freight and duty. We will project profit at the 14-day low, observed
-        price and 14-day high using the verified deductions attached to this recommendation.
+        price and 14-day high using{" "}
+        {feeAssumptionBps === null
+          ? "the verified deductions attached to this recommendation."
+          : `your ${formatFeePercent(feeAssumptionBps)} fee assumption plus the standard return and cancellation allowances.`}
       </p>
       <form className="landed-form" onSubmit={compare}>
         <label htmlFor={`landed-cost-${opportunity.opportunity_score_id}`}>Landed cost per unit</label>
@@ -288,23 +316,40 @@ function BuyingScenarioPanel({
   tenantId,
   landedCost,
   onLandedCostChange,
+  feeAssumptionBps,
+  onFeeAssumptionChange,
 }: {
   opportunity: Opportunity;
   tenantId: string;
   landedCost: string;
   onLandedCostChange: (value: string) => void;
+  feeAssumptionBps: number;
+  onFeeAssumptionChange: (feeBps: number) => void;
 }) {
   const startingMargin = Math.round(opportunity.target_margin_bps / 100);
-  const scenarioAvailable = opportunity.maximum_landed_cost_minor !== null;
+  // Verified fee evidence always wins; the seller's assumption only fills the gap.
+  const verified = opportunity.maximum_landed_cost_minor !== null;
   const [targetMargin, setTargetMargin] = useState(String(startingMargin));
-  const [scenario, setScenario] = useState<BuyingScenario>();
-  const [scenarioState, setScenarioState] = useState<
-    "loading" | "ready" | "unavailable" | "error"
-  >(scenarioAvailable ? "loading" : "unavailable");
+  const [appliedMarginBps, setAppliedMarginBps] = useState(opportunity.target_margin_bps);
+  const [feeDraft, setFeeDraft] = useState(String(feeAssumptionBps / 100));
+  const [verifiedScenario, setVerifiedScenario] = useState<BuyingScenario>();
+  const [scenarioState, setScenarioState] = useState<"loading" | "ready" | "error">(
+    verified ? "loading" : "ready",
+  );
   const [scenarioError, setScenarioError] = useState<string>();
+  const scenario = verified
+    ? verifiedScenario
+    : estimateBuyingScenario(opportunity, appliedMarginBps, feeAssumptionBps);
+  const feeDraftValid = parseFeePercent(feeDraft) !== null;
+
+  function changeFeeDraft(value: string) {
+    setFeeDraft(value);
+    const parsed = parseFeePercent(value);
+    if (parsed !== null) onFeeAssumptionChange(parsed);
+  }
 
   useEffect(() => {
-    if (!scenarioAvailable) return;
+    if (!verified) return;
     let active = true;
     void getSupabaseBrowserClient()
       .rpc("calculate_tenant_buying_scenario", {
@@ -319,13 +364,13 @@ function BuyingScenarioPanel({
           setScenarioState("error");
           return;
         }
-        setScenario(result.data[0] as BuyingScenario);
+        setVerifiedScenario(result.data[0] as BuyingScenario);
         setScenarioState("ready");
       });
     return () => {
       active = false;
     };
-  }, [opportunity.opportunity_score_id, opportunity.target_margin_bps, scenarioAvailable, tenantId]);
+  }, [opportunity.opportunity_score_id, opportunity.target_margin_bps, verified, tenantId]);
 
   async function calculate(percent: number) {
     if (!Number.isInteger(percent) || percent < 0 || percent >= 100) {
@@ -334,7 +379,12 @@ function BuyingScenarioPanel({
       return;
     }
     setTargetMargin(String(percent));
+    setAppliedMarginBps(percent * 100);
     setScenarioError(undefined);
+    if (!verified) {
+      setScenarioState("ready");
+      return;
+    }
     setScenarioState("loading");
     const result = await getSupabaseBrowserClient().rpc("calculate_tenant_buying_scenario", {
       selected_tenant_id: tenantId,
@@ -346,7 +396,7 @@ function BuyingScenarioPanel({
       setScenarioState("error");
       return;
     }
-    setScenario(result.data[0] as BuyingScenario);
+    setVerifiedScenario(result.data[0] as BuyingScenario);
     setScenarioState("ready");
   }
 
@@ -372,16 +422,52 @@ function BuyingScenarioPanel({
           <p className="kicker">Buying ceiling</p>
           <h3 id="scenario-title">Set your target margin</h3>
         </div>
-        <span>Observed price anchored</span>
+        <span>{verified ? "Verified fees" : "Your fee assumption"}</span>
       </div>
       <p className="scenario-intro">
         Start from {formatMoney(opportunity.market_price_minor, opportunity.currency)}, then choose
-        the profit buffer you want to protect. The fee and risk deductions stay tied to this exact
-        recommendation.
+        the profit buffer you want to protect.{" "}
+        {verified
+          ? "The fee and risk deductions stay tied to this exact recommendation."
+          : "No verified Jumia fee schedule is attached yet, so the marketplace fee uses your own assumption. Set it to the commission you actually pay in this category."}
       </p>
 
-      {scenarioAvailable ? (
-        <>
+      {!verified ? (
+        <div className="custom-margin fee-assumption">
+          <label htmlFor={`fee-assumption-${opportunity.opportunity_score_id}`}>
+            Jumia fee assumption
+          </label>
+          <div>
+            <input
+              id={`fee-assumption-${opportunity.opportunity_score_id}`}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={MAX_FEE_ASSUMPTION_BPS / 100}
+              step="0.1"
+              value={feeDraft}
+              onChange={(event) => changeFeeDraft(event.target.value)}
+              aria-invalid={!feeDraftValid}
+              aria-describedby={`fee-assumption-help-${opportunity.opportunity_score_id}`}
+            />
+            <span>%</span>
+            <button
+              type="button"
+              disabled={feeAssumptionBps === DEFAULT_FEE_ASSUMPTION_BPS}
+              onClick={() => changeFeeDraft(String(DEFAULT_FEE_ASSUMPTION_BPS / 100))}
+            >
+              Reset to {formatFeePercent(DEFAULT_FEE_ASSUMPTION_BPS)}
+            </button>
+          </div>
+          <small id={`fee-assumption-help-${opportunity.opportunity_score_id}`}>
+            {feeDraftValid
+              ? `Applied as ${formatFeePercent(feeAssumptionBps)} of the selling price. Saved for this workspace on this device.`
+              : `Enter a percentage from 0 to ${MAX_FEE_ASSUMPTION_BPS / 100}. Still using ${formatFeePercent(feeAssumptionBps)}.`}
+          </small>
+        </div>
+      ) : null}
+
+      <>
           <div className="margin-presets" aria-label="Suggested target margins">
             {[15, 20, 25, 30].map((percent) => (
               <button
@@ -460,39 +546,29 @@ function BuyingScenarioPanel({
                   <div key={fee.charge_type}>
                     <span>
                       {feeLabel(fee.charge_type)}
-                      {fee.rate_bps === null ? "" : ` · ${formatScore(fee.rate_bps)}`}
+                      {fee.rate_bps === null ? "" : ` · ${formatFeePercent(fee.rate_bps)}`}
                     </span>
                     <strong>{formatMoney(fee.amount_minor, scenario.currency)}</strong>
                   </div>
                 ))}
               </details>
               <LandedCostComparison
-                key={scenario.target_margin_bps}
+                key={`${scenario.target_margin_bps}-${verified ? "verified" : feeAssumptionBps}`}
                 opportunity={opportunity}
                 tenantId={tenantId}
                 buyingScenario={scenario}
+                feeAssumptionBps={verified ? null : feeAssumptionBps}
                 landedCost={landedCost}
                 onLandedCostChange={onLandedCostChange}
               />
               <small className="scenario-version">
-                Based on {scenario.fee_rule_ids.length} verified fee rules · {scenario.algorithm_version}
+                {verified
+                  ? `Based on ${scenario.fee_rule_ids.length} verified fee rules · ${scenario.algorithm_version}`
+                  : `Estimate using your ${formatFeePercent(feeAssumptionBps)} fee assumption, not a verified Jumia fee schedule · ${scenario.algorithm_version}`}
               </small>
             </div>
           ) : null}
-        </>
-      ) : (
-        <div className="scenario-unavailable">
-          <span aria-hidden="true">○</span>
-          <div>
-            <strong>Verified fee schedule required</strong>
-            <p>
-              This recommendation has no reviewed fee rules attached, so SokoScope will not guess
-              a buying ceiling. The calculator unlocks automatically after an operator imports the
-              verified schedule and the next score is generated.
-            </p>
-          </div>
-        </div>
-      )}
+      </>
     </section>
   );
 }
@@ -993,12 +1069,16 @@ function OpportunityDetail({
   session,
   onClose,
   onSavedChange,
+  feeAssumptionBps,
+  onFeeAssumptionChange,
 }: {
   opportunity: Opportunity;
   workspace: Workspace;
   session: Session;
   onClose: () => void;
   onSavedChange: (scoreId: string, saved: boolean, status: SourcingStatus | null) => void;
+  feeAssumptionBps: number;
+  onFeeAssumptionChange: (feeBps: number) => void;
 }) {
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [historyState, setHistoryState] = useState<LoadState>("loading");
@@ -1296,11 +1376,28 @@ function OpportunityDetail({
             </strong>
           </div>
           <div className="acid-cell">
-            <span>Maximum landed cost</span>
+            <span>
+              {opportunity.maximum_landed_cost_minor === null
+                ? "Estimated maximum landed cost"
+                : "Maximum landed cost"}
+            </span>
             <strong>
-              {formatMoney(opportunity.maximum_landed_cost_minor, opportunity.currency)}
+              {formatMoney(
+                opportunity.maximum_landed_cost_minor
+                  ?? estimateBuyingScenario(
+                    opportunity,
+                    opportunity.target_margin_bps,
+                    feeAssumptionBps,
+                  ).maximum_landed_cost_minor,
+                opportunity.currency,
+              )}
             </strong>
-            <small>At {formatScore(opportunity.target_margin_bps)} target margin</small>
+            <small>
+              At {formatScore(opportunity.target_margin_bps)} target margin
+              {opportunity.maximum_landed_cost_minor === null
+                ? ` · ${formatFeePercent(feeAssumptionBps)} fee assumption`
+                : ""}
+            </small>
           </div>
         </section>
 
@@ -1309,6 +1406,8 @@ function OpportunityDetail({
           tenantId={workspace.id}
           landedCost={landedCostDraft}
           onLandedCostChange={setLandedCostDraft}
+          feeAssumptionBps={feeAssumptionBps}
+          onFeeAssumptionChange={onFeeAssumptionChange}
         />
 
         <section className="sourcing-section" aria-labelledby="sourcing-title">
@@ -1609,6 +1708,12 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
   const [loadError, setLoadError] = useState<string>();
   const [activeCategory, setActiveCategory] = useState("all");
   const [selected, setSelected] = useState<Opportunity>();
+  const [feeAssumptionBps, setFeeAssumptionBps] = useState(() => loadFeeAssumption(workspace.id));
+
+  function changeFeeAssumption(feeBps: number) {
+    setFeeAssumptionBps(feeBps);
+    storeFeeAssumption(workspace.id, feeBps);
+  }
 
   const refresh = useCallback(async () => {
     setLoadState("loading");
@@ -1791,6 +1896,8 @@ export function ResearchDesk({ workspace, preferences, session }: ResearchDeskPr
           session={session}
           onClose={() => setSelected(undefined)}
           onSavedChange={updateSaved}
+          feeAssumptionBps={feeAssumptionBps}
+          onFeeAssumptionChange={changeFeeAssumption}
         />
       ) : null}
     </main>

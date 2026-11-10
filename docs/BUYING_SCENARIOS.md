@@ -57,8 +57,9 @@ a publishable score, and a score category selected by that tenant. Anonymous cal
 execute permission, and browser roles cannot read the underlying fee tables directly.
 
 If the score has no verified fee inputs, the function raises an explicit unavailable error. The web
-app shows the same boundary and does not substitute marketplace averages or invented rates. The
-calculator becomes available after reviewed fee rules are imported and a new score is generated.
+app does not substitute marketplace averages. Instead it switches to the clearly labelled seller fee
+assumption described below. Verified results replace the estimate automatically once reviewed fee
+rules are imported and a new score is generated.
 
 The UI defaults to the score's reviewed 20 percent target, offers 15/20/25/30 percent presets, and
 accepts an exact whole percentage. It anchors the result beneath the observed selling price and
@@ -91,3 +92,22 @@ An applied fee's stored lower and upper price bounds must cover the scenario pri
 high crosses a fee tier, that scenario is returned as unavailable instead of extrapolating a rate
 that was verified only for the original observed price. Older scores without stored tier bounds are
 also withheld; a newly generated score supplies the required evidence.
+
+## Seller fee assumption
+
+Until verified fee rules are imported, recommendations carry no fee evidence and the RPCs above
+refuse to estimate. So that sellers can still test supplier quotes, the dashboard then falls back to
+a seller-editable marketplace fee assumption (default 15 percent of the selling price,
+`fee-assumption-v1`).
+
+- The assumption is applied only when a recommendation has no verified fee data. Verified fee
+  evidence always takes precedence.
+- The buying ceiling and the low/observed/high comparison are calculated in the browser. They use
+  the same 5 percent return allowance, 2 percent cancellation allowance and rounding rules as the
+  verified path.
+- Every estimated value is labelled with the assumed rate and is never written back to scores or
+  saved opportunities.
+- The rate is stored per workspace in the browser's local storage, so it does not sync across
+  devices.
+- A single flat rate cannot distinguish products, so the score's margin-headroom component still
+  requires verified fee rules.

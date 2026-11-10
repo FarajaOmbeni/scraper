@@ -647,6 +647,16 @@
 
 .custom-margin button:disabled { cursor: wait; opacity: 0.58; }
 
+.fee-assumption {
+  margin: 0 0 15px;
+}
+
+.fee-assumption input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.fee-assumption button:disabled { cursor: default; }
+
 .custom-margin > small {
   display: block;
   margin-top: 8px;
