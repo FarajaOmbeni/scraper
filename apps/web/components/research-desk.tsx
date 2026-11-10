@@ -567,7 +567,7 @@ function BuyingScenarioPanel({
   );
 }
 
-function OpportunityDetail({
+export function OpportunityDetail({
   opportunity,
   workspace,
   session,

@@ -1,13 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans, Instrument_Serif } from "next/font/google";
+import { IBM_Plex_Sans, Instrument_Serif, Inter } from "next/font/google";
 
 import "./globals.css";
 import "./research.css";
+import "./tokens.css";
 
 const bodyFont = IBM_Plex_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
   variable: "--font-body",
+  display: "swap",
+});
+
+const interfaceFont = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
   display: "swap",
 });
 
@@ -32,7 +39,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${bodyFont.variable} ${displayFont.variable}`}>{children}</body>
+      <body className={`${bodyFont.variable} ${displayFont.variable} ${interfaceFont.variable}`}>{children}</body>
     </html>
   );
 }
