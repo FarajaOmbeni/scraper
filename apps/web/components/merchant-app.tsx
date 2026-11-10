@@ -1,8 +1,9 @@
 "use client";
 
-import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
+import type { Session, User } from "@supabase/supabase-js";
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   RESEARCH_CATEGORIES,
@@ -11,25 +12,8 @@ import {
   type ResearchCategory,
 } from "@/lib/categories";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
-import { ResearchDesk } from "@/components/research-desk";
+import { loadAccount, type Preference, type Workspace } from "@/lib/workspace";
 import { DemoDesk } from "@/components/demo-desk";
-
-type Workspace = {
-  id: string;
-  name: string;
-  slug: string;
-  role: "OWNER" | "MEMBER";
-};
-
-type Preference = {
-  category_key: string;
-  category_name: string;
-};
-
-type AccountData = {
-  workspace: Workspace | null;
-  preferences: Preference[];
-};
 
 type ScreenState =
   | "loading"
@@ -38,43 +22,6 @@ type ScreenState =
   | "ready"
   | "configuration"
   | "demo";
-
-async function loadAccount(client: SupabaseClient): Promise<AccountData> {
-  const membershipResult = await client
-    .from("tenant_members")
-    .select("tenant_id, role")
-    .order("joined_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (membershipResult.error) {
-    throw membershipResult.error;
-  }
-  if (!membershipResult.data) {
-    return { workspace: null, preferences: [] };
-  }
-
-  const member = membershipResult.data as { tenant_id: string; role: "OWNER" | "MEMBER" };
-  const [tenantResult, preferenceResult] = await Promise.all([
-    client.from("app_tenants").select("id, name, slug").eq("id", member.tenant_id).single(),
-    client
-      .from("tenant_category_preferences")
-      .select("category_key, category_name")
-      .eq("tenant_id", member.tenant_id)
-      .order("created_at", { ascending: true }),
-  ]);
-  if (tenantResult.error) {
-    throw tenantResult.error;
-  }
-  if (preferenceResult.error) {
-    throw preferenceResult.error;
-  }
-
-  const tenant = tenantResult.data as { id: string; name: string; slug: string };
-  return {
-    workspace: { ...tenant, role: member.role },
-    preferences: (preferenceResult.data ?? []) as Preference[],
-  };
-}
 
 function Brand() {
   return (
@@ -504,8 +451,14 @@ export function MerchantApp() {
   );
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [preferences, setPreferences] = useState<Preference[]>([]);
+  const [, setPreferences] = useState<Preference[]>([]);
   const [loadError, setLoadError] = useState<string>();
+  const router = useRouter();
+
+  // A completed account continues on the research desk.
+  useEffect(() => {
+    if (screen === "ready") router.replace("/desk/");
+  }, [screen, router]);
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -573,7 +526,7 @@ export function MerchantApp() {
         />
       ) : null}
       {screen === "ready" && workspace ? (
-        <ResearchDesk workspace={workspace} preferences={preferences} session={session!} />
+        <LoadingScreen />
       ) : null}
     </div>
   );

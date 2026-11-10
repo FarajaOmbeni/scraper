@@ -450,6 +450,13 @@ the editable fee).
 
 ### Step 1: The research desk and evidence file, built for finding products (4–5 days)
 
+**Status (Nov 10): built.**
+- `/desk/` and `/opportunity/` run on the new shell, tokens and primitives.
+- Margin and fee assumptions are shared across both pages, stored per device until step 2 syncs
+  them.
+- The sourcing and listing bridge uses the existing detail sheet.
+- Signed-in accounts that have finished onboarding now land on `/desk/`.
+
 This is the most important screen. It is built laptop-first.
 
 **Foundations (only what this step needs):**

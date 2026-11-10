@@ -1,0 +1,35 @@
+/*
+ * SokoScope design tokens (UI redesign). Prefixed to coexist with the legacy stylesheet.
+ * Declared on body, not :root: --font-inter is set by the next/font class on <body>, and a token
+ * that references an undefined variable at :root would be computed as invalid.
+ */
+body {
+  --ss-ink: #142e2e;
+  --ss-forest: #126b5a;
+  --ss-forest-deep: #0e5146;
+  --ss-mint: #e8f5ee;
+  --ss-canvas: #f5f7f4;
+  --ss-surface: #ffffff;
+  --ss-border: #e0e8e2;
+  --ss-slate: #607471;
+  --ss-faint: #899996;
+  --ss-gold: #e5a83a;
+  --ss-gold-ink: #8a5a0b;
+  --ss-gold-soft: #fff6e0;
+  --ss-error: #a43f3b;
+  --ss-error-soft: #fff0ec;
+  --ss-sky: #edf4fb;
+  --ss-sky-ink: #38678c;
+
+  --ss-series-landed: #126b5a;
+  --ss-series-fees: #38678c;
+  --ss-series-returns: #e5a83a;
+  --ss-series-cancellations: #d9774b;
+  --ss-series-profit: #9a86c9;
+
+  --ss-radius-sm: 10px;
+  --ss-radius-md: 14px;
+  --ss-radius-lg: 20px;
+  --ss-shadow-card: 0 15px 36px rgba(24, 50, 45, 0.055);
+  --ss-font: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
