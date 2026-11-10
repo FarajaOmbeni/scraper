@@ -53,6 +53,18 @@ export type ListingImageAsset = {
   uploaded_at: string | null;
 };
 
+export type ListingDraftRecord = {
+  listing_draft_id: string;
+  listing_project_id: string;
+  opportunity_score_id: string;
+  draft_number: number;
+  schema_version: string;
+  template_version: string;
+  category_key: string;
+  generated_content: import("@/lib/listing-draft").ListingDraftContent;
+  created_at: string;
+};
+
 export type Opportunity = {
   opportunity_score_id: string;
   listing_id: string;

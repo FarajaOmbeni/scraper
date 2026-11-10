@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeImageQuality,
   assessImageQuality,
+  isDraftReadyImage,
   type ImageQualityMetrics,
 } from "./image-quality";
 
@@ -86,5 +87,27 @@ describe("analyzeImageQuality", () => {
     expect(report.metrics.whiteBorderBps).toBe(10_000);
     expect(report.metrics.laplacianVariance).toBeGreaterThan(45);
     expect(report.metrics.subjectCoverageBps).toBe(3_600);
+  });
+});
+
+describe("isDraftReadyImage", () => {
+  const processed = (status: unknown, overrides: Record<string, unknown> = {}) => ({
+    asset_role: "PROCESSED",
+    status: "UPLOADED",
+    processing_metadata: { quality: { status } },
+    ...overrides,
+  });
+
+  it("accepts retained derivatives that passed or carry reviewed warnings", () => {
+    expect(isDraftReadyImage(processed("PASS"))).toBe(true);
+    expect(isDraftReadyImage(processed("WARNING"))).toBe(true);
+  });
+
+  it("rejects rejected, pending, original or unreported assets", () => {
+    expect(isDraftReadyImage(processed("REJECT"))).toBe(false);
+    expect(isDraftReadyImage(processed("pass"))).toBe(false);
+    expect(isDraftReadyImage(processed("PASS", { status: "PENDING_UPLOAD" }))).toBe(false);
+    expect(isDraftReadyImage(processed("PASS", { asset_role: "ORIGINAL" }))).toBe(false);
+    expect(isDraftReadyImage({ ...processed("PASS"), processing_metadata: null })).toBe(false);
   });
 });

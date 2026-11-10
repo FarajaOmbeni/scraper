@@ -876,6 +876,61 @@ class ListingImageAsset(Base):
     uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ListingDraft(Base):
+    """Immutable first draft generated from a reviewed deterministic template."""
+
+    __tablename__ = "listing_drafts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "listing_project_id", "opportunity_score_id"],
+            [
+                "listing_projects.tenant_id",
+                "listing_projects.id",
+                "listing_projects.opportunity_score_id",
+            ],
+            name="fk_listing_draft_project_identity",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "listing_project_id",
+            "draft_number",
+            name="uq_listing_project_draft_number",
+        ),
+        CheckConstraint("draft_number = 1", name="ck_listing_draft_initial_number"),
+        CheckConstraint(
+            "schema_version = 'listing-draft-v1'",
+            name="ck_listing_draft_schema_version",
+        ),
+        CheckConstraint(
+            "template_version = 'deterministic-category-v1'",
+            name="ck_listing_draft_template_version",
+        ),
+        Index(
+            "ix_listing_draft_tenant_created",
+            "tenant_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    listing_project_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    opportunity_score_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    draft_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    schema_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="listing-draft-v1"
+    )
+    template_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deterministic-category-v1"
+    )
+    category_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    generated_content: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
 class RawArtifact(Base):
     __tablename__ = "raw_artifacts"
     __table_args__ = (
@@ -1236,6 +1291,14 @@ def prevent_feature_mutation(*_: object) -> None:
 def prevent_raw_artifact_mutation(*_: object) -> None:
     raise ImmutableObservationError(
         "raw artifact metadata is append-only; write a new artifact record instead"
+    )
+
+
+@event.listens_for(ListingDraft, "before_update")
+@event.listens_for(ListingDraft, "before_delete")
+def prevent_listing_draft_mutation(*_: object) -> None:
+    raise ImmutableObservationError(
+        "generated listing drafts are immutable; create an explicit edited revision instead"
     )
 
 

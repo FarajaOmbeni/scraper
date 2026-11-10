@@ -134,7 +134,7 @@ Cloudflare Pages:
    for the exact policy.
 7. Set the Supabase Auth site URL to the deployed origin and add
    `https://your-domain.example/auth/callback/` to its redirect allow-list.
-8. Confirm migrations `20260908_0012` through `20260909_0019` have run before onboarding a user.
+8. Confirm migrations `20260908_0012` through `20261110_0021` have run before onboarding a user.
 
 Create one real Auth test user, complete onboarding, then repeat the isolation check in
 [`MVP_TENANCY.md`](MVP_TENANCY.md) with a second user. The browser bundle must contain only the
@@ -145,6 +145,9 @@ observation tables must be denied; the two research RPCs are the browser read bo
 For a recommendation with verified fee evidence, change the target margin and confirm the buying
 ceiling recalculates. The `calculate_tenant_buying_scenario` RPC must reject the same score when
 called under a user outside the tenant.
+Retain one quality-approved image, create its deterministic initial listing draft and confirm a
+second user cannot select the corresponding `listing_drafts` row or call
+`create_tenant_listing_draft` for that project.
 
 ## 7. Cohort rotation and reset
 

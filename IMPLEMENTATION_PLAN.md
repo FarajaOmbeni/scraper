@@ -448,8 +448,10 @@ Work:
 - [x] Validate dimensions, blur, mask coverage, cropping and likely watermark/text issues. A
   versioned local quality report now evaluates the finished canvas, explains every result, blocks
   unsuitable derivatives, and retains its metrics with the approved processing recipe.
-- [ ] Generate a first listing draft from deterministic category templates with strict JSON Schema
-  output; keep metered AI behind a disabled feature flag.
+- [x] Generate a first listing draft from deterministic category templates with strict JSON Schema
+  output; keep metered AI behind a disabled feature flag. Five reviewed templates accept only
+  seller-confirmed facts, while browser and PostgreSQL validators reject unknown or malformed
+  fields and retain the immutable recommendation identity.
 - [ ] Run deterministic category, attribute, length and prohibited-content validators.
 - [ ] Require user approval and retain the generated/edited diff.
 - [ ] Export a Jumia-ready listing package when direct publishing is unavailable.
@@ -719,9 +721,10 @@ Required runbooks:
     confidence-aware missing signals, a 14-day publication boundary, operator CLI and historical
     public-signal backtesting.**
 18. `MVP-001` — Mobile-first research dashboard after `SCORE-001` provides its required signals.
-    **In progress: tenant-owned records have RLS isolation, while the static Next.js app now
-    provides passwordless Supabase Auth, mobile-first category onboarding and authenticated
-    shortlist/history views. Pricing scenarios and the downstream sourcing workflow remain.**
+    **In progress: authentication, RLS, research, pricing scenarios, sourcing, listing identity,
+    private original upload, local white-canvas processing, deterministic image-quality review and
+    strict category-template initial drafts are implemented. Marketplace content validation,
+    approval history and manual export remain.**
 19. `SCALE-001` — Activate ECS/SQS/EventBridge only after a section 7 threshold is crossed.
 
 The first ten tickets are the critical path. UI work should not displace them, although seller-account validation and interviews should run in parallel.

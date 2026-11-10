@@ -4,7 +4,9 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { ImageQualityPanel } from "@/components/image-quality-panel";
+import { isDraftReadyImage } from "@/lib/image-quality";
 import { RESEARCH_CATEGORIES } from "@/lib/categories";
+import { ListingDraftPanel } from "@/components/listing-draft-panel";
 import {
   LISTING_IMAGE_SIZE,
   processListingImage,
@@ -607,12 +609,16 @@ function imageAssetFromApi(asset: UploadApiAsset): ListingImageAsset {
 
 function ImageUploadPanel({
   listingProject,
+  opportunity,
   session,
   onProjectImaging,
+  onProjectDrafting,
 }: {
   listingProject: ListingProject;
+  opportunity: Opportunity;
   session: Session;
   onProjectImaging: () => void;
+  onProjectDrafting: () => void;
 }) {
   const [assets, setAssets] = useState<ListingImageAsset[]>([]);
   const [assetsState, setAssetsState] = useState<LoadState>("loading");
@@ -865,6 +871,7 @@ function ImageUploadPanel({
   const processingBusy = ["loading", "processing", "saving"].includes(processingStage);
   const originals = assets.filter((asset) => asset.asset_role === "ORIGINAL");
   const processedAssets = assets.filter((asset) => asset.asset_role === "PROCESSED");
+  const hasQualityCheckedImage = processedAssets.some(isDraftReadyImage);
   const stageLabel: Record<UploadStage, string> = {
     idle: "Ready for an original",
     fingerprinting: "Fingerprinting locally…",
@@ -1059,6 +1066,13 @@ function ImageUploadPanel({
           </ul>
         </div>
       ) : null}
+      <ListingDraftPanel
+        key={listingProject.listing_project_id}
+        listingProject={listingProject}
+        opportunity={opportunity}
+        hasQualityCheckedImage={hasQualityCheckedImage}
+        onProjectDrafting={onProjectDrafting}
+      />
     </section>
   );
 }
@@ -1547,8 +1561,12 @@ function OpportunityDetail({
                 <ol className="identity-chain" aria-label="Recommendation identity chain">
                   <li className="complete"><span>01</span><strong>Recommendation</strong><small>Locked</small></li>
                   <li className="complete"><span>02</span><strong>Sourcing</strong><small>Linked</small></li>
-                  <li className={listingProject ? "current" : ""}><span>03</span><strong>Images</strong><small>{listingProject ? "In progress" : "Next"}</small></li>
-                  <li><span>04</span><strong>Listing</strong><small>Follows</small></li>
+                  <li className={listingProject?.status === "DRAFTING" ? "complete" : listingProject ? "current" : ""}>
+                    <span>03</span><strong>Images</strong><small>{listingProject?.status === "DRAFTING" ? "Ready" : listingProject ? "In progress" : "Next"}</small>
+                  </li>
+                  <li className={listingProject?.status === "DRAFTING" ? "current" : ""}>
+                    <span>04</span><strong>Listing</strong><small>{listingProject?.status === "DRAFTING" ? "Drafting" : "Follows"}</small>
+                  </li>
                 </ol>
                 {projectState === "loading" ? (
                   <p className="project-feedback" aria-live="polite">Checking for a listing workspace…</p>
@@ -1577,10 +1595,18 @@ function OpportunityDetail({
                     <ImageUploadPanel
                       listingProject={listingProject}
                       session={session}
+                      opportunity={opportunity}
                       onProjectImaging={() =>
                         setListingProject((current) =>
                           current && current.status === "STARTED"
                             ? { ...current, status: "IMAGING" }
+                            : current,
+                        )
+                      }
+                      onProjectDrafting={() =>
+                        setListingProject((current) =>
+                          current && ["STARTED", "IMAGING"].includes(current.status)
+                            ? { ...current, status: "DRAFTING" }
                             : current,
                         )
                       }

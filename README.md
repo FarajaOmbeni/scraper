@@ -1,9 +1,12 @@
 # Jumia Seller Automation Platform
 
-The repository currently contains the first scraper vertical slice: configuration, a robots-aware
-Scrapy spider, a structured-data-first Jumia parser, PostgreSQL models, append-only/idempotent
-observation persistence, compressed raw-response evidence, parser-failure quarantine, migrations
-and offline tests.
+The repository contains a working research-to-listing foundation for online marketplace sellers,
+starting with Jumia Kenya as the first data source: an autonomous, robots-aware collector;
+append-only marketplace evidence; rolling features and explainable scores; fee-aware buying
+scenarios; and the tenant-isolated SokoScope web application. The seller workflow
+currently reaches sourcing, immutable listing-project handoff, private image upload, local white-
+canvas processing, deterministic image-quality review and strict category-template listing drafts.
+Marketplace content validation, approval history and export are the next product slice.
 
 The full delivery roadmap is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
@@ -41,6 +44,11 @@ Private product-image originals use a tenant-scoped signed-upload boundary docum
 [`docs/IMAGE_UPLOADS.md`](docs/IMAGE_UPLOADS.md).
 Approved 1500×1500 white-canvas derivatives are prepared locally as documented in
 [`docs/IMAGE_PROCESSING.md`](docs/IMAGE_PROCESSING.md).
+Unsuitable derivatives are blocked by deterministic dimension, sharpness, coverage and crop checks;
+heuristic text/watermark warnings require explicit visual acknowledgement.
+Once an approved derivative exists, the seller can create an immutable initial draft from a strict,
+versioned category template without an AI service. See
+[`docs/LISTING_DRAFTS.md`](docs/LISTING_DRAFTS.md).
 Never put a Supabase service-role key in the web environment.
 
 Parse the bundled offline fixture:

@@ -209,3 +209,19 @@ export function analyzeImageQuality(
   };
   return assessImageQuality(metrics, context.expectedSize);
 }
+
+/**
+ * True when a stored asset is a retained processed derivative whose IMAGE_QUALITY_V1 report
+ * passed or carried only reviewed warnings. Mirrors the gate in create_tenant_listing_draft.
+ */
+export function isDraftReadyImage(asset: {
+  asset_role: string;
+  status: string;
+  processing_metadata: Record<string, unknown> | null;
+}): boolean {
+  if (asset.asset_role !== "PROCESSED" || asset.status !== "UPLOADED") return false;
+  const quality = asset.processing_metadata?.quality;
+  if (!quality || typeof quality !== "object" || Array.isArray(quality)) return false;
+  const status = (quality as Record<string, unknown>).status;
+  return status === "PASS" || status === "WARNING";
+}
