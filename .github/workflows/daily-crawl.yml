@@ -25,7 +25,8 @@ permissions:
 jobs:
   crawl:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Product batch (~15 min) plus ~230 category pages at a fixed ~2-4 s per page.
+    timeout-minutes: 75
     env:
       DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
       CRAWLER_CONTACT: ${{ secrets.CRAWLER_CONTACT }}

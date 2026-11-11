@@ -24,7 +24,7 @@ from jumia_scraper.rankings import (
     parse_jumia_category_rank,
     parse_reviewed_category_seed,
 )
-from jumia_scraper.spiders.jumia_category_ranks import JumiaCategoryRanksSpider
+from jumia_scraper.spiders.jumia_category_ranks import JumiaCategoryRanksSpider, page_priority
 from scrapy import Request
 from scrapy.crawler import Crawler
 from scrapy.http import HtmlResponse
@@ -192,6 +192,15 @@ def test_full_page_requests_the_next_page_within_the_cap(
     assert isinstance(follow, Request)
     assert follow.url == f"{SEED_URL}?page=2"
     assert follow.cb_kwargs == {"seed_url": SEED_URL, "page": 2}
+    # Breadth-first: later pages always rank below every category's first page.
+    assert follow.priority < page_priority(1)
+    assert page_priority(2) > page_priority(3)
+
+
+def test_category_spider_uses_fixed_pacing() -> None:
+    custom_settings = JumiaCategoryRanksSpider.custom_settings
+    assert custom_settings is not None
+    assert custom_settings["AUTOTHROTTLE_ENABLED"] is False
 
 
 def test_page_cap_stops_pagination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

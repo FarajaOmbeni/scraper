@@ -26,7 +26,9 @@ The boundary:
   (`CRAWLER_RANK_MAX_PAGES`, default 1, hosted 3); seeds must be clean page-1 URLs;
 - the single `section.card.-fh` main product grid only; and
 - the identified crawler user agent, Scrapy robots middleware, one concurrent request and an
-  explicit rate (30 requests per minute for this hosted step).
+  explicit fixed rate (30 requests per minute for this hosted step, AutoThrottle off). Requests run
+  breadth-first: every category's page 1 before any page 2, so a cut-short run loses depth, not
+  whole categories.
 
 The reviewed map is the request boundary. Changing the text seed alone cannot expand the request
 surface, and Scrapy independently checks the live robots policy before each request.
