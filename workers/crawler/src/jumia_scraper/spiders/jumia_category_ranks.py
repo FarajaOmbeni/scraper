@@ -11,6 +11,7 @@ from scrapy.http import Response
 from jumia_scraper.config import get_settings
 from jumia_scraper.rankings import (
     CATEGORY_PAGE_SIZE,
+    MAX_CATEGORY_PAGES,
     CategoryRankParseError,
     category_page_url,
     load_reviewed_category_seed,
@@ -18,14 +19,25 @@ from jumia_scraper.rankings import (
 )
 
 
+def page_priority(page: int) -> int:
+    """Breadth-first: every category's page 1 runs before any page 2, then page 3.
+
+    If a run is cut short, it loses depth on some categories instead of whole categories.
+    """
+    return MAX_CATEGORY_PAGES - page
+
+
 class JumiaCategoryRanksSpider(scrapy.Spider):
     name = "jumia_category_ranks"
     allowed_domains: Collection[str] = ("www.jumia.co.ke",)
     custom_settings = {  # noqa: RUF012
+        # One request at a time at the configured fixed delay (<=30/min hosted). AutoThrottle's
+        # latency-based delay roughly quadrupled the gap for ~1 MB category pages.
+        "AUTOTHROTTLE_ENABLED": False,
         "ITEM_PIPELINES": {
             "jumia_scraper.pipelines.PostgresObservationPipeline": None,
             "jumia_scraper.rank_pipeline.PostgresCategoryRankPipeline": 300,
-        }
+        },
     }
 
     def __init__(self, url_file: str | None = None, **kwargs: Any) -> None:
@@ -47,7 +59,12 @@ class JumiaCategoryRanksSpider(scrapy.Spider):
 
     async def start(self) -> AsyncIterator[Any]:
         for url in self.start_urls:
-            yield scrapy.Request(url, callback=self.parse, cb_kwargs={"seed_url": url, "page": 1})
+            yield scrapy.Request(
+                url,
+                callback=self.parse,
+                cb_kwargs={"seed_url": url, "page": 1},
+                priority=page_priority(1),
+            )
 
     def parse(self, response: Response, **kwargs: Any) -> Iterator[Any]:
         seed_url: str = kwargs.get("seed_url", response.url)
@@ -76,4 +93,5 @@ class JumiaCategoryRanksSpider(scrapy.Spider):
                 category_page_url(seed_url, page + 1),
                 callback=self.parse,
                 cb_kwargs={"seed_url": seed_url, "page": page + 1},
+                priority=page_priority(page + 1),
             )
