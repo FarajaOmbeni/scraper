@@ -1143,11 +1143,11 @@ class MonitoringTarget(Base):
             "category_seen_days >= 0", name="ck_monitoring_category_seen_days_nonnegative"
         ),
         CheckConstraint(
-            "category_best_position IS NULL OR category_best_position BETWEEN 1 AND 100",
+            "category_best_position IS NULL OR category_best_position BETWEEN 1 AND 300",
             name="ck_monitoring_category_best_position",
         ),
         CheckConstraint(
-            "category_latest_position IS NULL OR category_latest_position BETWEEN 1 AND 100",
+            "category_latest_position IS NULL OR category_latest_position BETWEEN 1 AND 300",
             name="ck_monitoring_category_latest_position",
         ),
     )

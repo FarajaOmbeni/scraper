@@ -9,7 +9,14 @@ import jumia_scraper.spiders.jumia_category_ranks as spider_module
 import pytest
 from jumia_scraper.config import CrawlerSettings
 from jumia_scraper.features import _rank_position  # pyright: ignore[reportPrivateUsage]
-from jumia_scraper.models import Base, CategoryRankObservation, CrawlRun
+from jumia_scraper.models import (
+    Base,
+    CategoryRankObservation,
+    CrawlRun,
+    MonitoringLane,
+    MonitoringTarget,
+    MonitoringTargetStatus,
+)
 from jumia_scraper.persistence import category_rank_observation_key, persist_category_rank_page
 from jumia_scraper.rankings import (
     MARKET_NAMES,
@@ -216,3 +223,24 @@ def test_page_mismatch_is_counted_as_a_parse_error(
     outputs = list(spider.parse(_response(PAGE_1, SEED_URL), seed_url=SEED_URL, page=2))
     assert outputs == []
     assert spider.crawler.stats.get_value("parser/errors") == 1
+
+
+def test_monitoring_targets_accept_page_three_positions(tmp_path: Path) -> None:
+    engine = create_engine(f"sqlite+pysqlite:///{tmp_path / 'targets.sqlite3'}")
+    Base.metadata.create_all(engine)
+    now = datetime(2026, 11, 12, 7, 48, tzinfo=UTC)
+    with Session(engine) as session:
+        session.add(
+            MonitoringTarget(
+                source="jumia_ke",
+                canonical_url="https://www.jumia.co.ke/example-product-1.html",
+                lane=MonitoringLane.CATEGORY,
+                status=MonitoringTargetStatus.ACTIVE,
+                discovered_at=now,
+                activated_at=now,
+                category_best_position=39,
+                category_latest_position=118,
+                category_position_change=-33,
+            )
+        )
+        session.commit()
