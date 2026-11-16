@@ -29,6 +29,39 @@ def test_sitemap_index_selects_only_naturally_ordered_product_shards() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("offset", "expected"),
+    [
+        # The cursor reaching the end wraps to the first shard instead of failing the run.
+        (3, ["products-sitemap", "products-sitemap-2"]),
+        # A selection crossing the end continues from the first shard.
+        (2, ["products-sitemap-10", "products-sitemap"]),
+        # Production on 2026-11-14: cursor 90 with fewer shards than before.
+        (90, ["products-sitemap", "products-sitemap-2"]),
+    ],
+)
+def test_sitemap_index_cursor_wraps_past_the_last_shard(offset: int, expected: list[str]) -> None:
+    selected = parse_sitemap_index(
+        (FIXTURES / "sitemap_index.xml").read_bytes(),
+        max_decompressed_bytes=100_000,
+        shard_offset=offset,
+        max_sitemaps=2,
+    )
+
+    assert [url.rsplit("/", 1)[-1].removesuffix(".xml.gz") for url in selected] == expected
+
+
+def test_sitemap_index_never_selects_a_shard_twice_in_one_run() -> None:
+    selected = parse_sitemap_index(
+        (FIXTURES / "sitemap_index.xml").read_bytes(),
+        max_decompressed_bytes=100_000,
+        shard_offset=1,
+        max_sitemaps=10,
+    )
+
+    assert len(selected) == len(set(selected)) == 3
+
+
 def test_product_sitemap_decompresses_and_ignores_images_and_disallowed_urls() -> None:
     compressed = gzip.compress((FIXTURES / "product_sitemap.xml").read_bytes(), mtime=0)
 
