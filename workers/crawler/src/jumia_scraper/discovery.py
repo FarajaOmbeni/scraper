@@ -118,11 +118,13 @@ def parse_sitemap_index(
             locations.add(location)
 
     ordered = sorted(locations, key=_sitemap_sort_key)
-    if shard_offset >= len(ordered):
-        raise SitemapParseError(
-            f"shard offset {shard_offset} exceeds {len(ordered)} available product sitemaps"
-        )
-    return ordered[shard_offset : shard_offset + max_sitemaps]
+    if not ordered:
+        raise SitemapParseError("sitemap index lists no product sitemaps")
+    # The persisted cursor only ever advances. Once it passes the last shard (or Jumia publishes
+    # fewer shards than before), discovery wraps to the start instead of failing the whole run.
+    start = shard_offset % len(ordered)
+    count = min(max_sitemaps, len(ordered))
+    return [ordered[(start + index) % len(ordered)] for index in range(count)]
 
 
 def parse_product_sitemap(
