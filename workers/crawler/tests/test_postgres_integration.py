@@ -122,3 +122,50 @@ def test_partitioned_table_and_database_immutability_trigger() -> None:
             session.commit()
         session.rollback()
     engine.dispose()
+
+
+TENANT_TABLES = {
+    "app_tenants",
+    "tenant_members",
+    "tenant_category_preferences",
+    "saved_opportunities",
+    "listing_projects",
+    "listing_image_assets",
+    "listing_drafts",
+}
+
+
+@pytest.mark.postgres
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+def test_public_tables_are_closed_to_the_data_api() -> None:
+    """Every public table has RLS; crawler tables grant nothing to the Supabase API roles."""
+    assert TEST_DATABASE_URL is not None
+    engine = create_engine(TEST_DATABASE_URL)
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT c.relname, c.relrowsecurity FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')"
+            )
+        ).all()
+        assert rows
+        assert [name for name, rls in rows if not rls] == []
+
+        api_roles = connection.scalars(
+            text("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+        ).all()
+        exposed = [
+            (role, name)
+            for role in api_roles
+            for name, _ in rows
+            if name not in TENANT_TABLES
+            and connection.scalar(
+                text(
+                    "SELECT has_table_privilege(CAST(:role AS text), "
+                    "format('public.%I', CAST(:name AS text)), 'SELECT,INSERT,UPDATE,DELETE')"
+                ),
+                {"role": role, "name": name},
+            )
+        ]
+        assert exposed == []
